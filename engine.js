@@ -16,7 +16,7 @@ function DTDQ_ENGINE_SOURCE() {
   const XK = 9, XA = 10, XE = 11, XH = 12, XR = 13, XC = 14, XP = 15;
 
   const VAL = new Int32Array(16);
-  VAL[Q] = 750; VAL[R] = 500; VAL[B] = 350; VAL[N] = 300; VAL[G] = 250; VAL[P] = 100;
+  VAL[Q] = 750; VAL[R] = 500; VAL[B] = 320; VAL[N] = 300; VAL[G] = 250; VAL[P] = 100;
   VAL[XA] = 200; VAL[XE] = 250; VAL[XH] = 350; VAL[XR] = 500; VAL[XC] = 450; VAL[XP] = 100;
 
   const MATE = 100000, INF = 1000000, MATE_BOUND = MATE - 1000;
@@ -127,7 +127,7 @@ function DTDQ_ENGINE_SOURCE() {
         case Q: slide(sq, r, c, ALL8, 4, side, out, capsOnly); break;
         case R:
         case XR: slide(sq, r, c, ORTHO, 10, side, out, capsOnly); break;
-        case B: slide(sq, r, c, DIAG, 10, side, out, capsOnly); break;
+        case B: slide(sq, r, c, DIAG, 4, side, out, capsOnly); break;
         case N:
           for (let i = 0; i < 8; i++) {
             const nr = r + KNIGHT[i][0], nc = c + KNIGHT[i][1];
@@ -240,7 +240,7 @@ function DTDQ_ENGINE_SOURCE() {
           const nr = r + DIAG[i][0] * d, nc = c + DIAG[i][1] * d;
           if (!inB(nr, nc)) break;
           const t = board[nr * 9 + nc];
-          if (t) { if (t === B || (t === Q && d <= 4)) return true; break; }
+          if (t) { if ((t === B || t === Q) && d <= 4) return true; break; }
         }
       }
       return false;
@@ -344,7 +344,7 @@ function DTDQ_ENGINE_SOURCE() {
       switch (p) {
         case P: s += 100 + (8 - r) * 10 + (c >= 2 && c <= 6 ? 6 : 0) + (r <= 2 ? 40 : 0); break;
         case N: s += 300 + centr * 6; break;
-        case B: s += 350 + centr * 2; break;
+        case B: s += 320 + centr * 2; break;
         case R: s += 500; break;
         case Q: s += 750 + centr * 2; break;
         case G: s += 250 + (r >= 8 ? 10 : 0); break;

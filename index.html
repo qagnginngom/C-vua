@@ -84,8 +84,8 @@
         <div class="ai-group">
           <label for="sel-ai-side">Bạn cầm:</label>
           <select id="sel-ai-side" class="ai-select">
-            <option value="chess">♔ Cờ Vua (Trắng — đi trước)</option>
-            <option value="xiangqi">帥 Cờ Tướng (Đỏ)</option>
+            <option value="chess">♔ Cờ Vua (Trắng)</option>
+            <option value="xiangqi">帥 Cờ Tướng (Đỏ — đi trước)</option>
           </select>
         </div>
         <div id="ai-level-desc" class="ai-level-desc"></div>
@@ -165,7 +165,8 @@
           <div class="card-title">Điểm cân bằng đặc biệt</div>
           <ul class="tips-list">
             <li><strong>16 vs 16:</strong> Cờ Vua có 7 Tốt + 1 Cận Vệ; Cờ Tướng đủ 16 quân.</li>
-            <li><strong>Hậu (♕):</strong> Giới hạn đi tối đa <strong>4 ô</strong> mỗi nước.</li>
+            <li><strong>Cờ Tướng đi trước:</strong> Phe Đỏ có lợi thế tiên thủ.</li>
+            <li><strong>Hậu (♕) &amp; Tượng/Tịnh (♗):</strong> Giới hạn đi tối đa <strong>4 ô</strong> mỗi nước.</li>
             <li><strong>Tượng Đỏ (相):</strong> Được phép <strong>qua Sông</strong> hỗ trợ tấn công.</li>
             <li><strong>Pháo (炮):</strong> Dùng được <strong>quân cả 2 phe</strong> làm ngòi bắn!</li>
             <li><strong>Lộ mặt Vua/Tướng:</strong> Hai Vua/Tướng không được nhìn thẳng mặt nhau trên cùng cột dọc.</li>
@@ -193,14 +194,14 @@
       </div>
       <div class="rules-body">
         <h3>1. Bàn cờ &amp; Mục tiêu</h3>
-        <p>Bàn cờ gồm <strong>9 cột × 10 hàng</strong>, đánh trong các <strong>ô vuông</strong>. Ở giữa là <strong>Sông</strong> (ngăn cách hàng 5 và 6). Phía Cờ Tướng có <strong>Cung 3×3</strong>. Mục tiêu là <strong>Chiếu bí</strong> Vua/Tướng của đối phương.</p>
+        <p>Bàn cờ gồm <strong>9 cột × 10 hàng</strong>, đánh trong các <strong>ô vuông</strong>. <strong>Phe Cờ Tướng (Đỏ) đi trước.</strong> Ở giữa là <strong>Sông</strong> (ngăn cách hàng 5 và 6). Phía Cờ Tướng có <strong>Cung 3×3</strong>. Mục tiêu là <strong>Chiếu bí</strong> Vua/Tướng của đối phương.</p>
 
         <h3>2. Phe Cờ Vua (Trắng — Ở dưới, 16 quân)</h3>
         <ul>
           <li><strong>Vua (♔):</strong> Đi 1 ô mọi hướng. Không được đối mặt trực tiếp với Tướng Đỏ trên cùng cột dọc.</li>
           <li><strong>Hậu (♕):</strong> Đi thẳng hoặc chéo, nhưng <strong>tối đa 4 ô</strong> mỗi nước để cân bằng.</li>
           <li><strong>Xe (♖):</strong> Đi thẳng/ngang không giới hạn.</li>
-          <li><strong>Tượng (♗):</strong> Đi chéo không giới hạn.</li>
+          <li><strong>Tượng / Tịnh (♗):</strong> Đi chéo <strong>tối đa 4 ô</strong> mỗi nước.</li>
           <li><strong>Mã (♘):</strong> Đi chữ L, nhảy qua quân bình thường.</li>
           <li><strong>Cận Vệ (⛨):</strong> Đứng cạnh Vua ở hàng cuối, đi 1 ô mọi hướng (bảo vệ cánh phải và bù đối xứng 9 cột).</li>
           <li><strong>Tốt (♙ — 7 quân):</strong> Đi thẳng 1 ô (hàng đầu được đi 2 ô), ăn chéo 1 ô. Xuống hàng cuối phong thành <strong>Xe, Mã hoặc Tượng</strong> (không phong Hậu).</li>

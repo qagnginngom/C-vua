@@ -13,7 +13,7 @@ const PIECE_META = {
   K: { name: 'Vua', symbol: '♔', value: 1000, side: SIDE_CHESS },
   Q: { name: 'Hậu (≤4 ô)', symbol: '♕', value: 7.5, side: SIDE_CHESS },
   R: { name: 'Xe Vua', symbol: '♖', value: 5, side: SIDE_CHESS },
-  B: { name: 'Tượng Vua', symbol: '♗', value: 3.5, side: SIDE_CHESS },
+  B: { name: 'Tượng Vua (≤4 ô)', symbol: '♗', value: 3.2, side: SIDE_CHESS },
   N: { name: 'Mã Vua', symbol: '♘', value: 3, side: SIDE_CHESS },
   G: { name: 'Cận Vệ', symbol: '⛨', value: 2.5, side: SIDE_CHESS },
   P: { name: 'Tốt Vua', symbol: '♙', value: 1, side: SIDE_CHESS },
@@ -117,7 +117,7 @@ function createInitialBoard() {
 
 function initGame() {
   board = createInitialBoard();
-  turn = SIDE_CHESS;
+  turn = SIDE_XIANGQI;
   selected = null;
   validMoves = [];
   history = [];
@@ -195,7 +195,7 @@ function getPseudoMoves(b, r, c) {
       slide(ortho, 10);
       break;
     case 'B':
-      slide(diag, 10);
+      slide(diag, 4); // Balanced: max 4 squares
       break;
     case 'N': {
       const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
@@ -672,7 +672,7 @@ function moveLabel(m) {
 }
 
 const GEMINI_SYSTEM =
-  'Cờ lai 9x10: chữ HOA=Cờ Vua (Trắng, dưới): K Vua,Q Hậu(tối đa 4 ô),R Xe,B Tượng,N Mã,G Cận vệ(1 ô mọi hướng),P Tốt. ' +
+  'Cờ lai 9x10: Phe Cờ Tướng (Đỏ) đi trước. chữ HOA=Cờ Vua (Trắng, dưới): K Vua,Q Hậu(tối đa 4 ô),R Xe,B Tượng(tối đa 4 ô),N Mã,G Cận vệ(1 ô mọi hướng),P Tốt. ' +
   'chữ thường=Cờ Tướng (Đỏ, trên): k Tướng,a Sĩ,e Tượng(được qua sông),h Mã(bị cản chân),r Xe,c Pháo(ngòi quân bất kỳ),p Tốt. ' +
   '"."=trống. Vua/Tướng không được đối mặt cùng cột. Các nước ứng viên đã hợp lệ, số trong ngoặc là đánh giá của engine. ' +
   'Chọn 1 nước tốt nhất về chiến lược. Chỉ trả JSON: {"i":số_thứ_tự,"c":"nhận xét ≤12 từ tiếng Việt"}';
@@ -917,7 +917,7 @@ function render() {
           ? 'Tốt Đỏ (Đã qua sông: đi thẳng/ngang, xuống hàng cuối phong Pháo/Mã)'
           : PIECE_META[p.type].name;
         pieceEl.textContent = PIECE_META[p.type].symbol;
-        if (p.type === 'Q') {
+        if (p.type === 'Q' || p.type === 'B') {
           const badge = document.createElement('span');
           badge.className = 'piece-badge';
           badge.textContent = '≤4';
