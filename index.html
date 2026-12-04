@@ -31,6 +31,7 @@
           <button id="btn-var-hybrid" class="btn btn-chip active">⚔️ Cờ Lai</button>
           <button id="btn-var-chess" class="btn btn-chip">♔ Cờ Vua</button>
           <button id="btn-var-xiangqi" class="btn btn-chip">帥 Cờ Tướng</button>
+          <button id="btn-var-chess4p" class="btn btn-chip">👑 Cờ Vua 4P</button>
         </div>
         <div class="mode-switch" role="group" aria-label="Chế độ chơi">
           <button id="btn-mode-pvp" class="btn btn-chip active">2 Người</button>
@@ -273,6 +274,63 @@
         </div>
       </aside>
     </main>
+
+    <!-- 4-Player Chess View (Online + Bot) -->
+    <section id="fourp-view" class="fourp-view hidden">
+      <div class="fourp-lobby card">
+        <div class="fourp-lobby-row">
+          <div class="online-group">
+            <button id="btn-4p-create" class="btn btn-primary">＋ Tạo phòng 4P</button>
+            <div id="fourp-room-info" class="room-info hidden">
+              <span>Mã phòng 4P:</span>
+              <strong id="fourp-room-code" class="room-code">------</strong>
+              <button id="btn-4p-copy" class="btn btn-secondary btn-sm">📋 Copy</button>
+            </div>
+          </div>
+          <div class="online-divider">hoặc</div>
+          <div class="online-group">
+            <input id="input-4p-code" type="text" class="room-input" placeholder="Nhập mã phòng 4P" maxlength="12" />
+            <button id="btn-4p-join" class="btn btn-secondary">Vào phòng</button>
+          </div>
+          <div id="fourp-status" class="online-status">Sẵn sàng: Tạo phòng Online hoặc chơi ngay với 3 Bot!</div>
+        </div>
+
+        <div class="fourp-seats" id="fourp-seats"></div>
+
+        <div class="fourp-actions">
+          <button id="btn-4p-fill-bots" class="btn btn-secondary btn-sm">🤖 Điền Bot vào ghế trống</button>
+          <button id="btn-4p-start" class="btn btn-primary">▶ Bắt đầu ván 4 Người</button>
+          <button id="btn-4p-reset" class="btn btn-secondary">↻ Ván mới</button>
+        </div>
+      </div>
+
+      <div class="fourp-layout">
+        <div class="fourp-board-wrap">
+          <div id="fourp-turn-banner" class="fourp-turn-banner">🔴 Lượt: Đỏ (Dưới)</div>
+          <div id="fourp-board" class="fourp-board" aria-label="Bàn cờ 4 người 14x14"></div>
+        </div>
+
+        <aside class="fourp-side">
+          <div class="card">
+            <div class="card-title">🏆 Bảng điểm 4 Người</div>
+            <div id="fourp-scores" class="fourp-scores"></div>
+          </div>
+          <div class="card">
+            <div class="card-title">📜 Nhật ký nước đi 4P</div>
+            <ol id="fourp-history" class="move-history"></ol>
+          </div>
+          <div class="card">
+            <div class="card-title">📖 Luật Cờ Vua 4 Người</div>
+            <ul class="tips-list">
+              <li>Bàn chữ thập <strong>14×14</strong> (160 ô), đánh theo chiều kim đồng hồ: <strong>Đỏ → Xanh dương → Vàng → Xanh lục</strong>.</li>
+              <li>Tốt đi đủ 6 ô (vào giữa bàn) tự động phong <strong>Hậu</strong>.</li>
+              <li>Ăn được <strong>Vua</strong> đối phương (+20đ) hoặc đối thủ hết nước đi → loại người đó khỏi ván!</li>
+              <li>Thiếu người chơi? Chủ phòng bấm <strong>🤖 Điền Bot</strong> (hoặc bấm từng ghế để bật/tắt Bot).</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </section>
   </div>
 
   <!-- Promotion Modal -->
@@ -336,5 +394,6 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="engine.js"></script>
   <script src="game.js"></script>
+  <script src="chess4p.js"></script>
 </body>
 </html>

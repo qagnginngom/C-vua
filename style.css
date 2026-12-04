@@ -1263,3 +1263,209 @@ body.fullscreen-mode .board-frame {
 .promo-icon {
   font-size: 1.8rem;
 }
+
+/* ===================== 4-Player Chess (14x14) ===================== */
+.fourp-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fourp-lobby {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fourp-lobby-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fourp-seats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 780px) {
+  .fourp-seats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.seat-card {
+  background: #141821;
+  border: 1.5px solid #2b3447;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.seat-card.seat-0 { border-color: rgba(239, 68, 68, 0.55); }
+.seat-card.seat-1 { border-color: rgba(59, 130, 246, 0.55); }
+.seat-card.seat-2 { border-color: rgba(234, 179, 8, 0.55); }
+.seat-card.seat-3 { border-color: rgba(34, 197, 94, 0.55); }
+
+.seat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.seat-role {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.fourp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.fourp-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 660px) 290px;
+  gap: 18px;
+  justify-content: center;
+  align-items: start;
+}
+
+@media (max-width: 1020px) {
+  .fourp-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .fourp-side {
+    width: 100%;
+    max-width: 660px;
+  }
+}
+
+.fourp-board-wrap {
+  width: 100%;
+  max-width: 660px;
+  background: #2b2117;
+  padding: 12px;
+  border-radius: 14px;
+  border: 2px solid #5c442d;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+.fourp-turn-banner {
+  text-align: center;
+  font-weight: 800;
+  font-size: 0.96rem;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  background: #181c24;
+  border-radius: 9px;
+  border: 1px solid #364056;
+}
+
+.fourp-board {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  grid-template-rows: repeat(14, 1fr);
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  user-select: none;
+}
+
+.fp-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.fp-cell.void {
+  background: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+
+.fp-cell.light { background: #ead8bd; }
+.fp-cell.dark { background: #c29d6d; }
+.fp-cell.selected { background: #f3c85c !important; }
+.fp-cell.last-move { background: #96c2e8 !important; }
+
+.fp-cell.valid-move::after {
+  content: '';
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: rgba(22, 128, 56, 0.72);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.fp-cell.valid-capture::after {
+  content: '';
+  position: absolute;
+  inset: 4%;
+  border-radius: 50%;
+  border: 2.5px solid rgba(220, 38, 38, 0.9);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.fp-piece {
+  width: 84%;
+  height: 84%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(0.75rem, 1.8vw, 1.2rem);
+  font-weight: 800;
+  z-index: 2;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.fp-piece.p-0 { background: #fee2e2; border: 2px solid #dc2626; color: #b91c1c; }
+.fp-piece.p-1 { background: #dbeafe; border: 2px solid #2563eb; color: #1d4ed8; }
+.fp-piece.p-2 { background: #fef9c3; border: 2px solid #ca8a04; color: #854d0e; }
+.fp-piece.p-3 { background: #dcfce7; border: 2px solid #16a34a; color: #15803d; }
+.fp-piece.dead { background: #4b5563 !important; border-color: #374151 !important; color: #9ca3af !important; opacity: 0.65; }
+
+.fourp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fourp-scores {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.86rem;
+}
+
+.fp-score-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 9px;
+  background: #141821;
+  border-radius: 7px;
+}
+
+.fp-score-row.active-turn {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.fp-score-row.eliminated {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
