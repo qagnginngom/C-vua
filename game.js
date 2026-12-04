@@ -1,12 +1,41 @@
 // Đông Tây Đối Quyết: Cờ Vua vs Cờ Tướng (9x10)
-const APP_VERSION = '3.0.1';
+const APP_VERSION = '3.0.0';
 // Dán link raw tới file version.json của bạn (ví dụ trên GitHub/Gist) để bản tải offline tự kiểm tra khi có mạng:
 const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/qagnginngom/C-vua/refs/heads/main/version.json';
 
-const ROWS = 10;
-const COLS = 9;
-const SIDE_CHESS = 'chess';
-const SIDE_XIANGQI = 'xiangqi';
+let ROWS = 10;
+let COLS = 9;
+let gameVariant = 'hybrid'; // 'hybrid' | 'chess' | 'xiangqi'
+const SIDE_CHESS = 'chess';     // Phe Dưới: Trắng (Cờ Lai & Cờ Vua) / Đỏ (Cờ Tướng)
+const SIDE_XIANGQI = 'xiangqi'; // Phe Trên: Đỏ (Cờ Lai) / Đen (Cờ Vua & Cờ Tướng)
+
+const BLACK_CHESS_SYM = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
+const BLACK_XQ_SYM = { k: '將', a: '士', e: '象', h: '馬', r: '車', c: '砲', p: '卒' };
+
+function getPieceSymbol(p) {
+  if (!p) return '';
+  if (gameVariant === 'chess' && p.side === SIDE_XIANGQI) return BLACK_CHESS_SYM[p.type] || PIECE_META[p.type].symbol;
+  if (gameVariant === 'xiangqi' && p.side === SIDE_XIANGQI) return BLACK_XQ_SYM[p.type] || PIECE_META[p.type].symbol;
+  return PIECE_META[p.type].symbol;
+}
+
+function getPieceCssClass(p) {
+  if (gameVariant === 'chess') return p.side === SIDE_CHESS ? 'chess' : 'chess-black';
+  if (gameVariant === 'xiangqi') return p.side === SIDE_CHESS ? 'xiangqi' : 'xiangqi-black';
+  return p.side;
+}
+
+function sideDisplayName(side) {
+  if (gameVariant === 'chess') return side === SIDE_CHESS ? 'Quân Trắng (♔)' : 'Quân Đen (♚)';
+  if (gameVariant === 'xiangqi') return side === SIDE_CHESS ? 'Quân Đỏ (帥)' : 'Quân Đen (將)';
+  return side === SIDE_CHESS ? 'Phe Cờ Vua (Trắng)' : 'Phe Cờ Tướng (Đỏ)';
+}
+
+function sideShortName(side) {
+  if (gameVariant === 'chess') return side === SIDE_CHESS ? 'Trắng (♔)' : 'Đen (♚)';
+  if (gameVariant === 'xiangqi') return side === SIDE_CHESS ? 'Đỏ (帥)' : 'Đen (將)';
+  return side === SIDE_CHESS ? 'Cờ Vua (Trắng)' : 'Cờ Tướng (Đỏ)';
+}
 
 const PIECE_META = {
   // Chess pieces
@@ -80,6 +109,9 @@ const barXiangqiEl = document.getElementById('bar-xiangqi');
 const barChessEl = document.getElementById('bar-chess');
 const btnUndo = document.getElementById('btn-undo');
 const btnReset = document.getElementById('btn-reset');
+const btnVarHybrid = document.getElementById('btn-var-hybrid');
+const btnVarChess = document.getElementById('btn-var-chess');
+const btnVarXiangqi = document.getElementById('btn-var-xiangqi');
 const btnPvP = document.getElementById('btn-mode-pvp');
 const btnAI = document.getElementById('btn-mode-ai');
 const btnAivai = document.getElementById('btn-mode-aivai');
@@ -125,7 +157,37 @@ const promoOptionsEl = document.getElementById('promo-options');
 function createInitialBoard() {
   const b = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 
-  // Phe Cờ Tướng (Top: rows 0..3) - 16 quân
+  if (gameVariant === 'chess') {
+    const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+    back.forEach((type, col) => {
+      b[0][col] = { type, side: SIDE_XIANGQI }; // Đen (trên)
+      b[7][col] = { type, side: SIDE_CHESS };   // Trắng (dưới)
+    });
+    for (let col = 0; col < 8; col++) {
+      b[1][col] = { type: 'P', side: SIDE_XIANGQI };
+      b[6][col] = { type: 'P', side: SIDE_CHESS };
+    }
+    return b;
+  }
+
+  if (gameVariant === 'xiangqi') {
+    const xBack = ['r', 'h', 'e', 'a', 'k', 'a', 'e', 'h', 'r'];
+    xBack.forEach((type, col) => {
+      b[0][col] = { type, side: SIDE_XIANGQI }; // Đen (trên)
+      b[9][col] = { type, side: SIDE_CHESS };   // Đỏ (dưới)
+    });
+    b[2][1] = { type: 'c', side: SIDE_XIANGQI };
+    b[2][7] = { type: 'c', side: SIDE_XIANGQI };
+    b[7][1] = { type: 'c', side: SIDE_CHESS };
+    b[7][7] = { type: 'c', side: SIDE_CHESS };
+    [0, 2, 4, 6, 8].forEach((col) => {
+      b[3][col] = { type: 'p', side: SIDE_XIANGQI };
+      b[6][col] = { type: 'p', side: SIDE_CHESS };
+    });
+    return b;
+  }
+
+  // Cờ Lai 9x10 (Hybrid)
   const xBack = ['r', 'h', 'e', 'a', 'k', 'a', 'e', 'h', 'r'];
   xBack.forEach((type, col) => {
     b[0][col] = { type, side: SIDE_XIANGQI };
@@ -136,7 +198,6 @@ function createInitialBoard() {
     b[3][col] = { type: 'p', side: SIDE_XIANGQI };
   });
 
-  // Phe Cờ Vua (Bottom: rows 8..9) - 16 quân (9 hàng sau + 7 Tốt)
   const cBack = ['R', 'N', 'Q', 'B', 'K', 'G', 'B', 'N', 'R'];
   cBack.forEach((type, col) => {
     b[9][col] = { type, side: SIDE_CHESS };
@@ -149,16 +210,19 @@ function createInitialBoard() {
 }
 
 function boardKey(b, side) {
-  let s = side === SIDE_CHESS ? 'W:' : 'R:';
+  let s = side === SIDE_CHESS ? '0:' : '1:';
   for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) s += b[r][c] ? b[r][c].type : '.';
+    for (let c = 0; c < COLS; c++) {
+      const p = b[r][c];
+      s += p ? (p.side === SIDE_CHESS ? p.type : p.type + '_') : '.';
+    }
   }
   return s;
 }
 
 function initGame() {
   board = createInitialBoard();
-  turn = SIDE_XIANGQI;
+  turn = gameVariant === 'hybrid' ? SIDE_XIANGQI : SIDE_CHESS;
   selected = null;
   validMoves = [];
   history = [];
@@ -273,7 +337,7 @@ const CHECK_MEMES = [
 let isFullscreen = false;
 
 function isDeathmatchActive() {
-  return gameMode === 'online' && onlineMap === 'deathmatch';
+  return gameVariant === 'hybrid' && gameMode === 'online' && onlineMap === 'deathmatch';
 }
 
 function getCellStormLockStage(r, c, plies = history.length) {
@@ -546,12 +610,56 @@ function updateDeathmatchHUD() {
 }
 
 function updateMapCardsUI() {
+  const mapWrap = document.querySelector('.map-selector-wrap');
+  if (mapWrap) mapWrap.classList.toggle('hidden', gameVariant !== 'hybrid');
   btnMapClassic.classList.toggle('active', onlineMap === 'classic');
   btnMapDeathmatch.classList.toggle('active', onlineMap === 'deathmatch');
   btnMapDeathmatch.classList.toggle('deathmatch', onlineMap === 'deathmatch');
   const lockForGuest = onlineConnected && !isHost;
   btnMapClassic.disabled = lockForGuest;
   btnMapDeathmatch.disabled = lockForGuest;
+}
+
+function updateVariantLabels() {
+  btnVarHybrid.classList.toggle('active', gameVariant === 'hybrid');
+  btnVarChess.classList.toggle('active', gameVariant === 'chess');
+  btnVarXiangqi.classList.toggle('active', gameVariant === 'xiangqi');
+
+  const lockVarForGuest = gameMode === 'online' && onlineConnected && !isHost;
+  btnVarHybrid.disabled = lockVarForGuest;
+  btnVarChess.disabled = lockVarForGuest;
+  btnVarXiangqi.disabled = lockVarForGuest;
+
+  // Cập nhật nhãn chọn phe trong Đấu Máy & Thỏa thuận Online
+  if (selAiSide && selAiSide.options.length >= 2) {
+    if (gameVariant === 'chess') {
+      selAiSide.options[0].textContent = '♔ Quân Trắng (đi trước)';
+      selAiSide.options[1].textContent = '♚ Quân Đen';
+    } else if (gameVariant === 'xiangqi') {
+      selAiSide.options[0].textContent = '帥 Quân Đỏ (đi trước)';
+      selAiSide.options[1].textContent = '將 Quân Đen';
+    } else {
+      selAiSide.options[0].textContent = '♔ Cờ Vua (Trắng)';
+      selAiSide.options[1].textContent = '帥 Cờ Tướng (Đỏ — đi trước)';
+    }
+  }
+  btnPickChess.textContent = `Chọn ${sideShortName(SIDE_CHESS)}`;
+  btnPickXiangqi.textContent = `Chọn ${sideShortName(SIDE_XIANGQI)}`;
+}
+
+function setVariant(v, fromRemote = false) {
+  if (!fromRemote && gameMode === 'online' && onlineConnected && !isHost) return;
+  gameVariant = v === 'chess' || v === 'xiangqi' ? v : 'hybrid';
+  ROWS = gameVariant === 'chess' ? 8 : 10;
+  COLS = gameVariant === 'chess' ? 8 : 9;
+  if (gameVariant !== 'hybrid') onlineMap = 'classic';
+  if (!fromRemote && gameMode === 'online' && isHost && conn && conn.open) {
+    conn.send({ type: 'variant_config', variant: gameVariant, map: onlineMap });
+  }
+  updateVariantLabels();
+  updateMapCardsUI();
+  updateDeathmatchHUD();
+  initGame();
 }
 
 function findCheckingPieces(b, checkedSide) {
@@ -593,7 +701,15 @@ function inBounds(r, c) {
 }
 
 function inPalace(r, c) {
-  return r >= 0 && r <= 2 && c >= 3 && c <= 5;
+  if (gameVariant === 'chess') return false;
+  if (r >= 0 && r <= 2 && c >= 3 && c <= 5) return true;
+  if (gameVariant === 'xiangqi' && r >= 7 && r <= 9 && c >= 3 && c <= 5) return true;
+  return false;
+}
+
+function inPalaceForSide(r, c, side) {
+  if (side === SIDE_XIANGQI) return r >= 0 && r <= 2 && c >= 3 && c <= 5;
+  return gameVariant === 'xiangqi' && r >= 7 && r <= 9 && c >= 3 && c <= 5;
 }
 
 // Generate pseudo-legal moves (without self-check filtering)
@@ -644,14 +760,14 @@ function getPseudoMoves(b, r, c) {
       for (const [dr, dc] of all8) addIfValid(r + dr, c + dc);
       break;
     case 'Q':
-      slide(all8, 4); // Balanced: max 4 squares
+      slide(all8, gameVariant === 'chess' ? 10 : 4);
       break;
     case 'R':
     case 'r':
       slide(ortho, 10);
       break;
     case 'B':
-      slide(diag, 4); // Balanced: max 4 squares
+      slide(diag, gameVariant === 'chess' ? 10 : 4);
       break;
     case 'N': {
       const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
@@ -659,15 +775,16 @@ function getPseudoMoves(b, r, c) {
       break;
     }
     case 'P': {
-      // Moves up (r - 1)
-      if (inBounds(r - 1, c) && !isCellStormLocked(r - 1, c) && !b[r - 1][c]) {
-        moves.push({ r: r - 1, c });
-        if (r === 8 && !isCellStormLocked(r - 2, c) && !b[r - 2][c]) {
-          moves.push({ r: r - 2, c });
+      const dir = side === SIDE_CHESS ? -1 : 1;
+      const startRow = gameVariant === 'chess' ? (side === SIDE_CHESS ? 6 : 1) : 8;
+      if (inBounds(r + dir, c) && !isCellStormLocked(r + dir, c) && !b[r + dir][c]) {
+        moves.push({ r: r + dir, c });
+        if (r === startRow && !isCellStormLocked(r + dir * 2, c) && !b[r + dir * 2][c]) {
+          moves.push({ r: r + dir * 2, c });
         }
       }
       for (const dc of [-1, 1]) {
-        addIfValid(r - 1, c + dc, true, true);
+        addIfValid(r + dir, c + dc, true, true);
       }
       break;
     }
@@ -675,26 +792,27 @@ function getPseudoMoves(b, r, c) {
     // --- XIANGQI ---
     case 'k':
       for (const [dr, dc] of ortho) {
-        if (inPalace(r + dr, c + dc)) addIfValid(r + dr, c + dc);
+        if (inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
       }
       break;
     case 'a':
       for (const [dr, dc] of diag) {
-        if (inPalace(r + dr, c + dc)) addIfValid(r + dr, c + dc);
+        if (inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
       }
       if (isDeathmatchActive()) {
         for (const [dr, dc] of [[0, -1], [0, 1]]) {
-          if (inPalace(r + dr, c + dc)) addIfValid(r + dr, c + dc);
+          if (inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
         }
       }
       break;
     case 'e':
-      // Elephant: 2 steps diag, blocked if middle square occupied, ALLOWED across river!
+      // Elephant: 2 steps diag, blocked if middle square occupied; pure Xiangqi stays on own half
       for (const [dr, dc] of diag) {
         const mr = r + dr;
         const mc = c + dc;
         const nr = r + dr * 2;
         const nc = c + dc * 2;
+        if (gameVariant === 'xiangqi' && (side === SIDE_XIANGQI ? nr > 4 : nr < 5)) continue;
         if (inBounds(nr, nc) && !b[mr][mc]) {
           addIfValid(nr, nc);
         }
@@ -740,9 +858,10 @@ function getPseudoMoves(b, r, c) {
       break;
     }
     case 'p': {
-      // Moves down (r + 1). Crossed river when r >= 5
-      addIfValid(r + 1, c);
-      if (r >= 5) {
+      const dir = side === SIDE_XIANGQI ? 1 : -1;
+      const crossed = side === SIDE_XIANGQI ? r >= 5 : r <= 4;
+      addIfValid(r + dir, c);
+      if (crossed) {
         addIfValid(r, c - 1);
         addIfValid(r, c + 1);
       }
@@ -754,16 +873,17 @@ function getPseudoMoves(b, r, c) {
 }
 
 function findRoyal(b, side) {
-  const targetType = side === SIDE_CHESS ? 'K' : 'k';
+  const targetType = gameVariant === 'chess' ? 'K' : gameVariant === 'xiangqi' ? 'k' : (side === SIDE_CHESS ? 'K' : 'k');
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (b[r][c] && b[r][c].type === targetType) return { r, c };
+      if (b[r][c] && b[r][c].side === side && b[r][c].type === targetType) return { r, c };
     }
   }
   return null;
 }
 
 function royalsFacing(b) {
+  if (gameVariant === 'chess') return false;
   const king = findRoyal(b, SIDE_CHESS);
   const gen = findRoyal(b, SIDE_XIANGQI);
   if (!king || !gen || king.c !== gen.c) return false;
@@ -865,12 +985,16 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
   lastMove = { fromR, fromC, toR, toC };
 
   // Check Pawn promotion
-  const needsChessPromo = moving.type === 'P' && toR === 0;
-  const needsXiangqiPromo = moving.type === 'p' && toR === ROWS - 1;
+  const needsChessPromo = moving.type === 'P' && (
+    gameVariant === 'chess'
+      ? (moving.side === SIDE_CHESS ? toR === 0 : toR === ROWS - 1)
+      : toR === 0
+  );
+  const needsXiangqiPromo = gameVariant === 'hybrid' && moving.type === 'p' && toR === ROWS - 1;
 
   if ((needsChessPromo || needsXiangqiPromo) && !promoChoice) {
     if ((gameMode === 'ai' && moving.side === aiSide) || gameMode === 'aivai') {
-      board[toR][toC].type = moving.side === SIDE_CHESS ? 'R' : 'c';
+      board[toR][toC].type = gameVariant === 'chess' ? 'Q' : (moving.side === SIDE_CHESS ? 'R' : 'c');
     } else {
       pendingPromo = { fromR, fromC, r: toR, c: toC, side: moving.side };
       showPromoModal(moving.side);
@@ -968,11 +1092,14 @@ function finishTurn() {
 
 function showPromoModal(side) {
   promoOptionsEl.innerHTML = '';
-  const options = side === SIDE_CHESS ? ['R', 'N', 'B'] : ['c', 'h'];
+  const options = gameVariant === 'chess'
+    ? ['Q', 'R', 'N', 'B']
+    : (side === SIDE_CHESS ? ['R', 'N', 'B'] : ['c', 'h']);
   for (const type of options) {
     const btn = document.createElement('button');
     btn.className = 'promo-btn';
-    btn.innerHTML = `<span class="promo-icon">${PIECE_META[type].symbol}</span><span>${PIECE_META[type].name}</span>`;
+    const sym = getPieceSymbol({ type, side });
+    btn.innerHTML = `<span class="promo-icon">${sym}</span><span>${PIECE_META[type].name}</span>`;
     btn.addEventListener('click', () => {
       const { fromR, fromC, r, c } = pendingPromo;
       board[r][c].type = type;
@@ -1164,12 +1291,33 @@ function setAIComment(text) {
   aiCommentEl.textContent = text;
 }
 
+const CHESS_KIND = { K: 1, Q: 2, R: 3, B: 4, N: 5, G: 6, P: 7 };
+const XQ_KIND = { k: 1, a: 2, e: 3, h: 4, r: 5, c: 6, p: 7 };
+const CHESS_KIND_TYPE = { 1: 'K', 2: 'Q', 3: 'R', 4: 'B', 5: 'N', 6: 'G', 7: 'P' };
+const XQ_KIND_TYPE = { 1: 'k', 2: 'a', 3: 'e', 4: 'h', 5: 'r', 6: 'c', 7: 'p' };
+
+function pieceToCode(p) {
+  if (!p) return 0;
+  const off = p.side === SIDE_CHESS ? 0 : 8;
+  if (gameVariant === 'chess') return (CHESS_KIND[p.type] || 0) + off;
+  if (gameVariant === 'xiangqi') return (XQ_KIND[p.type] || 0) + off;
+  return TYPE_CODE[p.type] || 0;
+}
+
+function decodePromoCode(code) {
+  if (!code) return null;
+  const kind = code > 8 ? code - 8 : code;
+  if (gameVariant === 'chess') return CHESS_KIND_TYPE[kind] || null;
+  if (gameVariant === 'xiangqi') return XQ_KIND_TYPE[kind] || null;
+  return CODE_TYPE[code] || null;
+}
+
 function boardToCodes(b) {
   const codes = new Array(ROWS * COLS).fill(0);
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const p = b[r][c];
-      if (p) codes[r * COLS + c] = TYPE_CODE[p.type];
+      if (p) codes[r * COLS + c] = pieceToCode(p);
     }
   }
   return codes;
@@ -1405,6 +1553,7 @@ async function runAIMove(reqId) {
   }));
 
   const result = await runEngine({
+    variant: gameVariant,
     board: boardToCodes(board),
     side: sideNum,
     maxDepth: level.depth,
@@ -1449,7 +1598,7 @@ async function runAIMove(reqId) {
 
   aiThinking = false;
   setAIComment(`${moveLabel(chosen)} — ${comment}`);
-  const promoType = chosen.promo ? CODE_TYPE[chosen.promo] : null;
+  const promoType = decodePromoCode(chosen.promo);
   executeMove(chosen.fromR, chosen.fromC, chosen.toR, chosen.toC, promoType);
 }
 
@@ -1510,15 +1659,18 @@ function calcMaterial() {
 
 function render() {
   boardEl.innerHTML = '';
+  boardEl.classList.toggle('board-chess', gameVariant === 'chess');
   const inCheckSide = isInCheck(board, turn) ? turn : null;
   const royalPos = inCheckSide ? findRoyal(board, inCheckSide) : null;
   const checkingAttackers = inCheckSide && isDeathmatchActive() ? findCheckingPieces(board, inCheckSide) : [];
   const isFlipped = isBoardFlipped();
 
-  boardLabelTopEl.textContent = isFlipped ? 'PHE CỜ VUA (TRẮNG)' : 'PHE CỜ TƯỚNG (ĐỎ)';
-  boardLabelTopEl.style.color = isFlipped ? '#a8d5ff' : '#ff9c9c';
-  boardLabelBottomEl.textContent = isFlipped ? 'PHE CỜ TƯỚNG (ĐỎ)' : 'PHE CỜ VUA (TRẮNG)';
-  boardLabelBottomEl.style.color = isFlipped ? '#ff9c9c' : '#a8d5ff';
+  const topSide = isFlipped ? SIDE_CHESS : SIDE_XIANGQI;
+  const botSide = isFlipped ? SIDE_XIANGQI : SIDE_CHESS;
+  boardLabelTopEl.textContent = sideDisplayName(topSide).toUpperCase();
+  boardLabelTopEl.style.color = topSide === SIDE_CHESS ? '#a8d5ff' : '#ff9c9c';
+  boardLabelBottomEl.textContent = sideDisplayName(botSide).toUpperCase();
+  boardLabelBottomEl.style.color = botSide === SIDE_CHESS ? '#a8d5ff' : '#ff9c9c';
 
   for (let vr = 0; vr < ROWS; vr++) {
     for (let vc = 0; vc < COLS; vc++) {
@@ -1537,12 +1689,14 @@ function render() {
       if (mindRevealedCell && mindRevealedCell.r === r && mindRevealedCell.c === c) {
         cell.classList.add('mind-revealed');
       }
-      if (!isFlipped) {
-        if (r === 4) cell.classList.add('river-top');
-        if (r === 5) cell.classList.add('river-bottom');
-      } else {
-        if (r === 5) cell.classList.add('river-top');
-        if (r === 4) cell.classList.add('river-bottom');
+      if (gameVariant !== 'chess') {
+        if (!isFlipped) {
+          if (r === 4) cell.classList.add('river-top');
+          if (r === 5) cell.classList.add('river-bottom');
+        } else {
+          if (r === 5) cell.classList.add('river-top');
+          if (r === 4) cell.classList.add('river-bottom');
+        }
       }
 
       if (lastMove && ((lastMove.fromR === r && lastMove.fromC === c) || (lastMove.toR === r && lastMove.toC === c))) {
@@ -1563,13 +1717,11 @@ function render() {
       const p = board[r][c];
       if (p) {
         const pieceEl = document.createElement('div');
-        const isCrossedPawn = p.type === 'p' && r >= 5;
-        pieceEl.className = `piece ${p.side}${isCrossedPawn ? ' crossed' : ''}`;
-        pieceEl.title = isCrossedPawn
-          ? 'Tốt Đỏ (Đã qua sông: đi thẳng/ngang, xuống hàng cuối phong Pháo/Mã)'
-          : PIECE_META[p.type].name;
-        pieceEl.textContent = PIECE_META[p.type].symbol;
-        if (p.type === 'Q' || p.type === 'B') {
+        const isCrossedPawn = p.type === 'p' && (p.side === SIDE_XIANGQI ? r >= 5 : r <= 4);
+        pieceEl.className = `piece ${getPieceCssClass(p)}${isCrossedPawn ? ' crossed' : ''}`;
+        pieceEl.title = PIECE_META[p.type].name;
+        pieceEl.textContent = getPieceSymbol(p);
+        if (gameVariant === 'hybrid' && (p.type === 'Q' || p.type === 'B')) {
           const badge = document.createElement('span');
           badge.className = 'piece-badge';
           badge.textContent = '≤4';
@@ -1787,6 +1939,11 @@ btnClearGemini.addEventListener('click', () => {
 
 loadAISettings();
 
+btnVarHybrid.addEventListener('click', () => setVariant('hybrid'));
+btnVarChess.addEventListener('click', () => setVariant('chess'));
+btnVarXiangqi.addEventListener('click', () => setVariant('xiangqi'));
+updateVariantLabels();
+
 btnPvP.addEventListener('click', () => setMode('pvp'));
 btnAI.addEventListener('click', () => setMode('ai'));
 btnAivai.addEventListener('click', () => setMode('aivai'));
@@ -1815,14 +1972,14 @@ function disconnectOnline() {
   roomInfoEl.classList.add('hidden');
   negotiationBarEl.classList.add('hidden');
   deathmatchBarEl.classList.add('hidden');
+  updateVariantLabels();
   updateMapCardsUI();
   setOnlineStatus('Chưa kết nối phòng nào');
 }
 
 function sideLabel(side) {
-  if (side === SIDE_CHESS) return 'Cờ Vua (Trắng)';
-  if (side === SIDE_XIANGQI) return 'Cờ Tướng (Đỏ)';
-  return 'Chưa chọn';
+  if (!side) return 'Chưa chọn';
+  return sideShortName(side);
 }
 
 function updateNegotiationUI() {
@@ -1893,9 +2050,11 @@ function setupConnection(connection) {
   conn.on('open', () => {
     onlineConnected = true;
     if (isHost) {
+      conn.send({ type: 'variant_config', variant: gameVariant, map: onlineMap });
       conn.send({ type: 'map_config', map: onlineMap });
     }
     resetNegotiation();
+    updateVariantLabels();
     updateMapCardsUI();
   });
 
@@ -1912,6 +2071,9 @@ function setupConnection(connection) {
       applyRandomSides(data.hostSide);
     } else if (data.type === 'renegotiate') {
       resetNegotiation();
+    } else if (data.type === 'variant_config') {
+      onlineMap = data.map === 'deathmatch' ? 'deathmatch' : 'classic';
+      setVariant(data.variant, true);
     } else if (data.type === 'map_config') {
       onlineMap = data.map === 'deathmatch' ? 'deathmatch' : 'classic';
       updateMapCardsUI();

@@ -1,22 +1,21 @@
 /*
- * Đông Tây Đối Quyết — Engine tìm nước đi nâng cao (chạy trong Web Worker)
+ * Đông Tây Đối Quyết — Engine đa thể loại (Cờ Lai 9x10, Cờ Vua Thuần 8x8, Cờ Tướng Thuần 9x10)
  * Negamax + Alpha-Beta + Iterative Deepening + Null-Move Pruning
- * + Quiescence Search + Transposition Table + Killer/History + LMR
- * + Piece-Square Tables (9x10) + An toàn Vua/Tướng + Kiểm soát cột/ngòi Pháo + Tránh lặp nước
+ * + Quiescence Search + Transposition Table + Killer/History + LMR + Chống lặp nước
  */
 function DTDQ_ENGINE_SOURCE() {
   'use strict';
 
-  const ROWS = 10, COLS = 9, SQ = 90;
-  // Cờ Vua (side 0)
-  const K = 1, Q = 2, R = 3, B = 4, N = 5, G = 6, P = 7;
-  // Cờ Tướng (side 1)
-  const XK = 9, XA = 10, XE = 11, XH = 12, XR = 13, XC = 14, XP = 15;
+  const MAX_SQ = 90;
+  let ROWS = 10, COLS = 9, SQ = 90;
+  let VARIANT = 'hybrid'; // 'hybrid' | 'chess' | 'xiangqi'
+
+  // Side 0 = codes 1..7, Side 1 = codes 9..15
+  // Hybrid:  1:K 2:Q 3:R 4:B 5:N 6:G 7:P  |  9:k 10:a 11:e 12:h 13:r 14:c 15:p
+  // Chess:   1:K 2:Q 3:R 4:B 5:N     7:P  |  9:K 10:Q 11:R 12:B 13:N      15:P
+  // Xiangqi: 1:k 2:a 3:e 4:h 5:r 6:c 7:p  |  9:k 10:a 11:e 12:h 13:r 14:c 15:p
 
   const VAL = new Int32Array(16);
-  VAL[Q] = 760; VAL[R] = 520; VAL[B] = 330; VAL[N] = 315; VAL[G] = 260; VAL[P] = 100;
-  VAL[XA] = 210; VAL[XE] = 260; VAL[XH] = 345; VAL[XR] = 520; VAL[XC] = 465; VAL[XP] = 105;
-
   const MATE = 100000, INF = 1000000, MATE_BOUND = MATE - 1000;
 
   const ORTHO = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -28,51 +27,7 @@ function DTDQ_ENGINE_SOURCE() {
     [-1, -2, 0, -1], [1, -2, 0, -1], [-1, 2, 0, 1], [1, 2, 0, 1],
   ];
 
-  // Piece-Square Tables (90 ô: row 0..9, col 0..8)
-  const PST_P = new Int16Array(SQ);
-  const PST_XP = new Int16Array(SQ);
-  const PST_N = new Int16Array(SQ);
-  const PST_XH = new Int16Array(SQ);
-  const PST_R = new Int16Array(SQ);
-  const PST_XR = new Int16Array(SQ);
-  const PST_XC = new Int16Array(SQ);
-  const PST_Q = new Int16Array(SQ);
-  const PST_B = new Int16Array(SQ);
-
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const sq = r * 9 + c;
-      const distC = Math.abs(c - 4);
-      const centerC = 4 - distC; // 0..4
-      const centerR = 4.5 - Math.abs(r - 4.5);
-
-      // Tốt Cờ Vua (đi lên r: 8 -> 0)
-      const advW = 8 - r;
-      PST_P[sq] = advW * 14 + centerC * 4 + (r <= 2 ? (3 - r) * 35 : 0);
-
-      // Tốt Cờ Tướng (đi xuống r: 3 -> 9, qua sông từ r >= 5)
-      PST_XP[sq] = r >= 5
-        ? 85 + (r - 5) * 18 + centerC * 9 + (r >= 8 ? 45 : 0)
-        : r * 6;
-
-      // Mã Cờ Vua & Mã Cờ Tướng: thích trung tâm, tránh biên
-      PST_N[sq] = Math.round(centerC * 10 + centerR * 8) - (c === 0 || c === 8 ? 16 : 0) - (r === 9 ? 14 : 0);
-      PST_XH[sq] = Math.round(centerC * 10 + centerR * 8) - (c === 0 || c === 8 ? 18 : 0) - (r === 0 ? 14 : 0) + (r >= 5 && r <= 7 ? 16 : 0);
-
-      // Xe: kiểm soát hàng đối phương & cột giữa
-      PST_R[sq] = centerC * 4 + (r <= 2 ? 22 : r <= 4 ? 10 : 0);
-      PST_XR[sq] = centerC * 4 + (r >= 7 ? 22 : r >= 5 ? 10 : 0);
-
-      // Pháo: mạnh ở cột giữa (Pháo đầu) & hàng 2/4/7
-      PST_XC[sq] = (c === 4 ? 26 : centerC * 5) + (r === 2 || r === 4 ? 10 : 0) + (r >= 7 ? 14 : 0);
-
-      // Hậu (≤4 ô) & Tịnh (≤4 ô): rất cần tiến gần trung tâm vì giới hạn tầm 4 ô
-      PST_Q[sq] = Math.round(centerC * 7 + centerR * 9) - (r === 9 ? 18 : 0);
-      PST_B[sq] = Math.round(centerC * 8 + centerR * 7) - (r === 9 ? 14 : 0);
-    }
-  }
-
-  const board = new Int8Array(SQ);
+  const board = new Int8Array(MAX_SQ);
   const kingSq = [0, 0];
   let hash = 0;
 
@@ -81,11 +36,10 @@ function DTDQ_ENGINE_SOURCE() {
     seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
     return seed | 0;
   }
-  const Z = new Int32Array(SQ * 16);
+  const Z = new Int32Array(MAX_SQ * 16);
   for (let i = 0; i < Z.length; i++) Z[i] = rnd();
   const ZSIDE = rnd();
 
-  // Transposition Table (1 << 20 = ~1M entries)
   const TT_SIZE = 1 << 20, TT_MASK = TT_SIZE - 1;
   const ttKey = new Int32Array(TT_SIZE);
   const ttMove = new Int32Array(TT_SIZE);
@@ -94,7 +48,7 @@ function DTDQ_ENGINE_SOURCE() {
   const ttFlag = new Int8Array(TT_SIZE);
 
   const killers = new Int32Array(256);
-  const histTab = new Int32Array(SQ * SQ);
+  const histTab = new Int32Array(MAX_SQ * MAX_SQ);
   const repStack = new Int32Array(256);
   let repTop = 0;
   let rootHistorySet = null;
@@ -103,7 +57,33 @@ function DTDQ_ENGINE_SOURCE() {
 
   const sideOf = (p) => (p === 0 ? -1 : p < 8 ? 0 : 1);
   const inB = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
-  const inPal = (r, c) => r >= 0 && r <= 2 && c >= 3 && c <= 5;
+  const inPalTop = (r, c) => r >= 0 && r <= 2 && c >= 3 && c <= 5;
+  const inPalBot = (r, c) => r >= 7 && r <= 9 && c >= 3 && c <= 5;
+
+  function configureVariant(v) {
+    const nv = v === 'chess' || v === 'xiangqi' ? v : 'hybrid';
+    if (nv !== VARIANT) {
+      VARIANT = nv;
+      ttKey.fill(0);
+      histTab.fill(0);
+    }
+    ROWS = VARIANT === 'chess' ? 8 : 10;
+    COLS = VARIANT === 'chess' ? 8 : 9;
+    SQ = ROWS * COLS;
+
+    VAL.fill(0);
+    if (VARIANT === 'hybrid') {
+      VAL[2] = 760; VAL[3] = 520; VAL[4] = 330; VAL[5] = 315; VAL[6] = 260; VAL[7] = 100;
+      VAL[10] = 210; VAL[11] = 260; VAL[12] = 345; VAL[13] = 520; VAL[14] = 465; VAL[15] = 105;
+    } else if (VARIANT === 'chess') {
+      VAL[2] = 900; VAL[3] = 500; VAL[4] = 330; VAL[5] = 320; VAL[7] = 100;
+      VAL[10] = 900; VAL[11] = 500; VAL[12] = 330; VAL[13] = 320; VAL[15] = 100;
+    } else {
+      // Pure Xiangqi
+      VAL[2] = 200; VAL[3] = 220; VAL[4] = 400; VAL[5] = 900; VAL[6] = 450; VAL[7] = 100;
+      VAL[10] = 200; VAL[11] = 220; VAL[12] = 400; VAL[13] = 900; VAL[14] = 450; VAL[15] = 100;
+    }
+  }
 
   function computeHash(codes, side) {
     let h = 0;
@@ -121,8 +101,8 @@ function DTDQ_ENGINE_SOURCE() {
       const p = codes[i] | 0;
       board[i] = p;
       if (p) hash ^= Z[i * 16 + p];
-      if (p === K) kingSq[0] = i;
-      else if (p === XK) kingSq[1] = i;
+      if (p === 1) kingSq[0] = i;
+      else if (p === 9) kingSq[1] = i;
     }
     if (side === 1) hash ^= ZSIDE;
     repTop = 0;
@@ -145,23 +125,13 @@ function DTDQ_ENGINE_SOURCE() {
     }
   }
 
-  function addPawn(from, to, side, out, promoRow) {
-    const base = from | (to << 7);
-    if (!promoRow) { out.push(base); return; }
-    if (side === 0) {
-      out.push(base | (R << 14)); out.push(base | (N << 14)); out.push(base | (B << 14));
-    } else {
-      out.push(base | (XC << 14)); out.push(base | (XH << 14));
-    }
-  }
-
   function slide(from, r, c, dirs, maxSteps, side, out, capsOnly) {
     for (let i = 0; i < dirs.length; i++) {
       const dr = dirs[i][0], dc = dirs[i][1];
       for (let s = 1; s <= maxSteps; s++) {
         const nr = r + dr * s, nc = c + dc * s;
         if (!inB(nr, nc)) break;
-        const to = nr * 9 + nc, t = board[to];
+        const to = nr * COLS + nc, t = board[to];
         if (t === 0) {
           if (!capsOnly) out.push(from | (to << 7));
         } else {
@@ -172,140 +142,192 @@ function DTDQ_ENGINE_SOURCE() {
     }
   }
 
+  function genChessPiece(sq, r, c, kind, side, out, capsOnly, unlimitedQB) {
+    const maxQB = unlimitedQB ? 10 : 4;
+    if (kind === 1 || kind === 6) {
+      for (let i = 0; i < 8; i++) {
+        const nr = r + ALL8[i][0], nc = c + ALL8[i][1];
+        if (inB(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+      }
+    } else if (kind === 2) {
+      slide(sq, r, c, ALL8, maxQB, side, out, capsOnly);
+    } else if (kind === 3) {
+      slide(sq, r, c, ORTHO, 10, side, out, capsOnly);
+    } else if (kind === 4) {
+      slide(sq, r, c, DIAG, maxQB, side, out, capsOnly);
+    } else if (kind === 5) {
+      for (let i = 0; i < 8; i++) {
+        const nr = r + KNIGHT[i][0], nc = c + KNIGHT[i][1];
+        if (inB(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+      }
+    } else if (kind === 7) {
+      const dir = side === 0 ? -1 : 1;
+      const startRow = VARIANT === 'chess' ? (side === 0 ? 6 : 1) : 8;
+      const promoRow = side === 0 ? 0 : ROWS - 1;
+      const nr = r + dir;
+      if (!inB(nr, c)) return;
+      const pushPawn = (to) => {
+        const base = sq | (to << 7);
+        if (nr !== promoRow) { out.push(base); return; }
+        const off = side === 0 ? 0 : 8;
+        if (VARIANT === 'chess') {
+          out.push(base | ((2 + off) << 14));
+          out.push(base | ((3 + off) << 14));
+          out.push(base | ((5 + off) << 14));
+          out.push(base | ((4 + off) << 14));
+        } else {
+          out.push(base | (3 << 14));
+          out.push(base | (5 << 14));
+          out.push(base | (4 << 14));
+        }
+      };
+      if (!capsOnly && board[nr * COLS + c] === 0) {
+        pushPawn(nr * COLS + c);
+        if (r === startRow && board[(r + dir * 2) * COLS + c] === 0) {
+          out.push(sq | (((r + dir * 2) * COLS + c) << 7));
+        }
+      }
+      for (let dc = -1; dc <= 1; dc += 2) {
+        const nc = c + dc;
+        if (nc < 0 || nc >= COLS) continue;
+        const t = board[nr * COLS + nc];
+        if (t && sideOf(t) !== side) pushPawn(nr * COLS + nc);
+      }
+    }
+  }
+
+  function genXiangqiPiece(sq, r, c, kind, side, out, capsOnly, elephantCanCross, canPromote) {
+    // kind: 1=k, 2=a, 3=e, 4=h, 5=r, 6=c, 7=p
+    const inPal = side === 1 ? inPalTop : inPalBot;
+    if (kind === 1) {
+      for (let i = 0; i < 4; i++) {
+        const nr = r + ORTHO[i][0], nc = c + ORTHO[i][1];
+        if (inPal(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+      }
+    } else if (kind === 2) {
+      for (let i = 0; i < 4; i++) {
+        const nr = r + DIAG[i][0], nc = c + DIAG[i][1];
+        if (inPal(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+      }
+    } else if (kind === 3) {
+      for (let i = 0; i < 4; i++) {
+        const dr = DIAG[i][0], dc = DIAG[i][1];
+        const nr = r + 2 * dr, nc = c + 2 * dc;
+        if (!inB(nr, nc)) continue;
+        if (!elephantCanCross && (side === 1 ? nr > 4 : nr < 5)) continue;
+        if (board[(r + dr) * COLS + (c + dc)] === 0) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+      }
+    } else if (kind === 4) {
+      for (let i = 0; i < 8; i++) {
+        const h = HORSE[i];
+        const lr = r + h[2], lc = c + h[3];
+        if (!inB(lr, lc) || board[lr * COLS + lc] !== 0) continue;
+        const nr = r + h[0], nc = c + h[1];
+        if (inB(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+      }
+    } else if (kind === 5) {
+      slide(sq, r, c, ORTHO, 10, side, out, capsOnly);
+    } else if (kind === 6) {
+      for (let i = 0; i < 4; i++) {
+        const dr = ORTHO[i][0], dc = ORTHO[i][1];
+        let jumped = false;
+        for (let s = 1; s < 10; s++) {
+          const nr = r + dr * s, nc = c + dc * s;
+          if (!inB(nr, nc)) break;
+          const to = nr * COLS + nc, t = board[to];
+          if (!jumped) {
+            if (t === 0) { if (!capsOnly) out.push(sq | (to << 7)); }
+            else jumped = true;
+          } else if (t) {
+            if (sideOf(t) !== side) out.push(sq | (to << 7));
+            break;
+          }
+        }
+      }
+    } else if (kind === 7) {
+      const dir = side === 1 ? 1 : -1;
+      const crossed = side === 1 ? r >= 5 : r <= 4;
+      const nr = r + dir;
+      if (inB(nr, c)) {
+        const to = nr * COLS + c, t = board[to];
+        if (t === 0 ? !capsOnly : sideOf(t) !== side) {
+          if (canPromote && nr === ROWS - 1) {
+            out.push(sq | (to << 7) | (14 << 14));
+            out.push(sq | (to << 7) | (12 << 14));
+          } else {
+            out.push(sq | (to << 7));
+          }
+        }
+      }
+      if (crossed) {
+        if (c > 0) addStep(sq, r * COLS + c - 1, side, out, capsOnly);
+        if (c < COLS - 1) addStep(sq, r * COLS + c + 1, side, out, capsOnly);
+      }
+    }
+  }
+
   function gen(side, out, capsOnly) {
     for (let sq = 0; sq < SQ; sq++) {
       const p = board[sq];
       if (p === 0 || sideOf(p) !== side) continue;
-      const r = (sq / 9) | 0, c = sq - r * 9;
-      switch (p) {
-        case K:
-        case G:
-          for (let i = 0; i < 8; i++) {
-            const nr = r + ALL8[i][0], nc = c + ALL8[i][1];
-            if (inB(nr, nc)) addStep(sq, nr * 9 + nc, side, out, capsOnly);
-          }
-          break;
-        case Q: slide(sq, r, c, ALL8, 4, side, out, capsOnly); break;
-        case R:
-        case XR: slide(sq, r, c, ORTHO, 10, side, out, capsOnly); break;
-        case B: slide(sq, r, c, DIAG, 4, side, out, capsOnly); break;
-        case N:
-          for (let i = 0; i < 8; i++) {
-            const nr = r + KNIGHT[i][0], nc = c + KNIGHT[i][1];
-            if (inB(nr, nc)) addStep(sq, nr * 9 + nc, side, out, capsOnly);
-          }
-          break;
-        case P: {
-          const nr = r - 1;
-          if (nr < 0) break;
-          if (!capsOnly && board[nr * 9 + c] === 0) {
-            addPawn(sq, nr * 9 + c, 0, out, nr === 0);
-            if (r === 8 && board[(r - 2) * 9 + c] === 0) out.push(sq | (((r - 2) * 9 + c) << 7));
-          }
-          for (let dc = -1; dc <= 1; dc += 2) {
-            const nc = c + dc;
-            if (nc < 0 || nc >= COLS) continue;
-            const t = board[nr * 9 + nc];
-            if (t && sideOf(t) === 1) addPawn(sq, nr * 9 + nc, 0, out, nr === 0);
-          }
-          break;
-        }
-        case XK:
-          for (let i = 0; i < 4; i++) {
-            const nr = r + ORTHO[i][0], nc = c + ORTHO[i][1];
-            if (inPal(nr, nc)) addStep(sq, nr * 9 + nc, side, out, capsOnly);
-          }
-          break;
-        case XA:
-          for (let i = 0; i < 4; i++) {
-            const nr = r + DIAG[i][0], nc = c + DIAG[i][1];
-            if (inPal(nr, nc)) addStep(sq, nr * 9 + nc, side, out, capsOnly);
-          }
-          break;
-        case XE:
-          for (let i = 0; i < 4; i++) {
-            const dr = DIAG[i][0], dc = DIAG[i][1];
-            const nr = r + 2 * dr, nc = c + 2 * dc;
-            if (inB(nr, nc) && board[(r + dr) * 9 + (c + dc)] === 0) addStep(sq, nr * 9 + nc, side, out, capsOnly);
-          }
-          break;
-        case XH:
-          for (let i = 0; i < 8; i++) {
-            const h = HORSE[i];
-            const lr = r + h[2], lc = c + h[3];
-            if (!inB(lr, lc) || board[lr * 9 + lc] !== 0) continue;
-            const nr = r + h[0], nc = c + h[1];
-            if (inB(nr, nc)) addStep(sq, nr * 9 + nc, side, out, capsOnly);
-          }
-          break;
-        case XC:
-          for (let i = 0; i < 4; i++) {
-            const dr = ORTHO[i][0], dc = ORTHO[i][1];
-            let jumped = false;
-            for (let s = 1; s < 10; s++) {
-              const nr = r + dr * s, nc = c + dc * s;
-              if (!inB(nr, nc)) break;
-              const to = nr * 9 + nc, t = board[to];
-              if (!jumped) {
-                if (t === 0) { if (!capsOnly) out.push(sq | (to << 7)); }
-                else jumped = true;
-              } else if (t) {
-                if (sideOf(t) === 0) out.push(sq | (to << 7));
-                break;
-              }
-            }
-          }
-          break;
-        case XP: {
-          if (r + 1 < ROWS) {
-            const to = (r + 1) * 9 + c, t = board[to];
-            if (t === 0 ? !capsOnly : sideOf(t) === 0) addPawn(sq, to, 1, out, r + 1 === ROWS - 1);
-          }
-          if (r >= 5) {
-            if (c > 0) addStep(sq, r * 9 + c - 1, side, out, capsOnly);
-            if (c < COLS - 1) addStep(sq, r * 9 + c + 1, side, out, capsOnly);
-          }
-          break;
-        }
+      const r = (sq / COLS) | 0, c = sq - r * COLS;
+      const kind = p > 8 ? p - 8 : p;
+      if (VARIANT === 'chess') {
+        genChessPiece(sq, r, c, kind, side, out, capsOnly, true);
+      } else if (VARIANT === 'xiangqi') {
+        genXiangqiPiece(sq, r, c, kind, side, out, capsOnly, false, false);
+      } else {
+        if (side === 0) genChessPiece(sq, r, c, kind, 0, out, capsOnly, false);
+        else genXiangqiPiece(sq, r, c, kind, 1, out, capsOnly, true, true);
       }
     }
   }
 
   // ---------- Attack detection ----------
-  function attacked(sq, by) {
-    const r = (sq / 9) | 0, c = sq - r * 9;
-    if (by === 0) {
-      if (r + 1 < ROWS) {
-        if (c > 0 && board[(r + 1) * 9 + c - 1] === P) return true;
-        if (c < COLS - 1 && board[(r + 1) * 9 + c + 1] === P) return true;
-      }
-      for (let i = 0; i < 8; i++) {
-        const nr = r + KNIGHT[i][0], nc = c + KNIGHT[i][1];
-        if (inB(nr, nc) && board[nr * 9 + nc] === N) return true;
-      }
-      for (let i = 0; i < 8; i++) {
-        const nr = r + ALL8[i][0], nc = c + ALL8[i][1];
-        if (inB(nr, nc)) {
-          const t = board[nr * 9 + nc];
-          if (t === K || t === G) return true;
-        }
-      }
-      for (let i = 0; i < 4; i++) {
-        for (let d = 1; ; d++) {
-          const nr = r + ORTHO[i][0] * d, nc = c + ORTHO[i][1] * d;
-          if (!inB(nr, nc)) break;
-          const t = board[nr * 9 + nc];
-          if (t) { if (t === R || (t === Q && d <= 4)) return true; break; }
-        }
-        for (let d = 1; ; d++) {
-          const nr = r + DIAG[i][0] * d, nc = c + DIAG[i][1] * d;
-          if (!inB(nr, nc)) break;
-          const t = board[nr * 9 + nc];
-          if (t) { if ((t === B || t === Q) && d <= 4) return true; break; }
-        }
-      }
-      return false;
+  function attackedByChess(sq, by, unlimitedQB) {
+    const r = (sq / COLS) | 0, c = sq - r * COLS;
+    const off = by === 0 ? 0 : 8;
+    const K = 1 + off, Q = 2 + off, R = 3 + off, B = 4 + off, N = 5 + off, G = 6 + off, P = 7 + off;
+    const maxQB = unlimitedQB ? 10 : 4;
+
+    const pr = by === 0 ? r + 1 : r - 1;
+    if (inB(pr, c)) {
+      if (c > 0 && board[pr * COLS + c - 1] === P) return true;
+      if (c < COLS - 1 && board[pr * COLS + c + 1] === P) return true;
     }
+    for (let i = 0; i < 8; i++) {
+      const nr = r + KNIGHT[i][0], nc = c + KNIGHT[i][1];
+      if (inB(nr, nc) && board[nr * COLS + nc] === N) return true;
+    }
+    for (let i = 0; i < 8; i++) {
+      const nr = r + ALL8[i][0], nc = c + ALL8[i][1];
+      if (inB(nr, nc)) {
+        const t = board[nr * COLS + nc];
+        if (t === K || (VARIANT === 'hybrid' && t === G)) return true;
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      for (let d = 1; ; d++) {
+        const nr = r + ORTHO[i][0] * d, nc = c + ORTHO[i][1] * d;
+        if (!inB(nr, nc)) break;
+        const t = board[nr * COLS + nc];
+        if (t) { if (t === R || (t === Q && d <= maxQB)) return true; break; }
+      }
+      for (let d = 1; ; d++) {
+        const nr = r + DIAG[i][0] * d, nc = c + DIAG[i][1] * d;
+        if (!inB(nr, nc)) break;
+        const t = board[nr * COLS + nc];
+        if (t) { if ((t === B || t === Q) && d <= maxQB) return true; break; }
+      }
+    }
+    return false;
+  }
+
+  function attackedByXiangqi(sq, by, elephantCanCross) {
+    const r = (sq / COLS) | 0, c = sq - r * COLS;
+    const off = by === 0 ? 0 : 8;
+    const XK = 1 + off, XA = 2 + off, XE = 3 + off, XH = 4 + off, XR = 5 + off, XC = 6 + off, XP = 7 + off;
+    const inPal = by === 1 ? inPalTop : inPalBot;
 
     for (let i = 0; i < 4; i++) {
       const dr = ORTHO[i][0], dc = ORTHO[i][1];
@@ -313,7 +335,7 @@ function DTDQ_ENGINE_SOURCE() {
       for (; ; d++) {
         const nr = r + dr * d, nc = c + dc * d;
         if (!inB(nr, nc)) { t = -1; break; }
-        t = board[nr * 9 + nc];
+        t = board[nr * COLS + nc];
         if (t) break;
       }
       if (t <= 0) continue;
@@ -322,40 +344,51 @@ function DTDQ_ENGINE_SOURCE() {
       for (d = d + 1; ; d++) {
         const nr = r + dr * d, nc = c + dc * d;
         if (!inB(nr, nc)) break;
-        const t2 = board[nr * 9 + nc];
+        const t2 = board[nr * COLS + nc];
         if (t2) { if (t2 === XC) return true; break; }
       }
     }
     for (let i = 0; i < 8; i++) {
       const h = HORSE[i];
       const hr = r - h[0], hc = c - h[1];
-      if (!inB(hr, hc) || board[hr * 9 + hc] !== XH) continue;
-      if (board[(hr + h[2]) * 9 + (hc + h[3])] === 0) return true;
+      if (!inB(hr, hc) || board[hr * COLS + hc] !== XH) continue;
+      if (board[(hr + h[2]) * COLS + (hc + h[3])] === 0) return true;
     }
     for (let i = 0; i < 4; i++) {
       const dr = DIAG[i][0], dc = DIAG[i][1];
       const er = r - 2 * dr, ec = c - 2 * dc;
-      if (inB(er, ec) && board[er * 9 + ec] === XE && board[(r - dr) * 9 + (c - dc)] === 0) return true;
+      if (!inB(er, ec) || board[er * COLS + ec] !== XE) continue;
+      if (!elephantCanCross && (by === 1 ? r > 4 : r < 5)) continue;
+      if (board[(r - dr) * COLS + (c - dc)] === 0) return true;
     }
     if (inPal(r, c)) {
       for (let i = 0; i < 4; i++) {
         const ar = r - DIAG[i][0], ac = c - DIAG[i][1];
-        if (inB(ar, ac) && board[ar * 9 + ac] === XA) return true;
+        if (inB(ar, ac) && board[ar * COLS + ac] === XA) return true;
       }
     }
-    if (r - 1 >= 0 && board[(r - 1) * 9 + c] === XP) return true;
-    if (r >= 5) {
-      if (c > 0 && board[r * 9 + c - 1] === XP) return true;
-      if (c < COLS - 1 && board[r * 9 + c + 1] === XP) return true;
+    const pr = by === 1 ? r - 1 : r + 1;
+    if (inB(pr, c) && board[pr * COLS + c] === XP) return true;
+    const crossed = by === 1 ? r >= 5 : r <= 4;
+    if (crossed) {
+      if (c > 0 && board[r * COLS + c - 1] === XP) return true;
+      if (c < COLS - 1 && board[r * COLS + c + 1] === XP) return true;
     }
     return false;
   }
 
+  function attacked(sq, by) {
+    if (VARIANT === 'chess') return attackedByChess(sq, by, true);
+    if (VARIANT === 'xiangqi') return attackedByXiangqi(sq, by, false);
+    return by === 0 ? attackedByChess(sq, 0, false) : attackedByXiangqi(sq, 1, true);
+  }
+
   function facing() {
+    if (VARIANT === 'chess') return false;
     const a = kingSq[0], b = kingSq[1];
-    if (a % 9 !== b % 9) return false;
+    if (a % COLS !== b % COLS) return false;
     const hi = Math.max(a, b);
-    for (let s = Math.min(a, b) + 9; s < hi; s += 9) if (board[s]) return false;
+    for (let s = Math.min(a, b) + COLS; s < hi; s += COLS) if (board[s]) return false;
     return true;
   }
 
@@ -373,113 +406,75 @@ function DTDQ_ENGINE_SOURCE() {
     hash ^= ZSIDE;
     board[to] = np;
     board[from] = 0;
-    if (p === K) kingSq[0] = to;
-    else if (p === XK) kingSq[1] = to;
+    if (p === 1) kingSq[0] = to;
+    else if (p === 9) kingSq[1] = to;
     return cap;
   }
 
   function unmake(m, cap) {
     const from = m & 127, to = (m >> 7) & 127, promo = m >> 14;
     const np = board[to];
-    const p = promo ? (np < 8 ? P : XP) : np;
+    const p = promo ? (np < 8 ? 7 : 15) : np;
     hash ^= ZSIDE;
     hash ^= Z[to * 16 + np];
     if (cap) hash ^= Z[to * 16 + cap];
     hash ^= Z[from * 16 + p];
     board[from] = p;
     board[to] = cap;
-    if (p === K) kingSq[0] = from;
-    else if (p === XK) kingSq[1] = from;
+    if (p === 1) kingSq[0] = from;
+    else if (p === 9) kingSq[1] = from;
   }
 
-  // ---------- Evaluation nâng cao ----------
+  // ---------- Evaluation ----------
   function evaluate(side) {
     let s = 0;
-    let bCount = 0, xeCount = 0, xaCount = 0, xcCount = 0;
-    const kr0 = (kingSq[0] / 9) | 0, kc0 = kingSq[0] - kr0 * 9;
-    const kr1 = (kingSq[1] / 9) | 0, kc1 = kingSq[1] - kr1 * 9;
+    const kr0 = (kingSq[0] / COLS) | 0, kc0 = kingSq[0] - kr0 * COLS;
+    const kr1 = (kingSq[1] / COLS) | 0, kc1 = kingSq[1] - kr1 * COLS;
 
     for (let sq = 0; sq < SQ; sq++) {
       const p = board[sq];
       if (p === 0) continue;
-      const r = (sq / 9) | 0, c = sq - r * 9;
-      switch (p) {
-        case P: s += 100 + PST_P[sq]; break;
-        case N: s += 315 + PST_N[sq]; break;
-        case B: s += 330 + PST_B[sq]; bCount++; break;
-        case R: {
-          s += 520 + PST_R[sq];
-          // Thưởng Xe đứng cùng cột với Tướng Đỏ
-          if (c === kc1) s += 18;
-          break;
-        }
-        case Q: {
-          s += 760 + PST_Q[sq];
-          // Thưởng Hậu áp sát vùng Cung Đỏ
-          const d = Math.max(Math.abs(r - kr1), Math.abs(c - kc1));
-          if (d <= 4) s += (5 - d) * 10;
-          break;
-        }
-        case G: {
-          s += 260;
-          // Cận vệ bảo vệ gần Vua Trắng
-          const d = Math.max(Math.abs(r - kr0), Math.abs(c - kc0));
-          if (d <= 2) s += 14;
-          break;
-        }
-        case K: {
-          s += (r >= 8 ? 24 : -18 * (8 - r));
-          // Khiên Tốt trước Vua Trắng
-          if (r === 9) {
-            if (board[8 * 9 + c] === P) s += 18;
-            if (c > 0 && board[8 * 9 + c - 1] === P) s += 10;
-            if (c < 8 && board[8 * 9 + c + 1] === P) s += 10;
-          }
-          break;
-        }
-        case XP: s -= 105 + PST_XP[sq]; break;
-        case XH: {
-          s -= 345 + PST_XH[sq];
-          // Phạt nhẹ nếu Mã bị cản chân nhiều hướng
-          let blocked = 0;
-          if (r > 0 && board[(r - 1) * 9 + c]) blocked++;
-          if (r < 9 && board[(r + 1) * 9 + c]) blocked++;
-          if (c > 0 && board[r * 9 + c - 1]) blocked++;
-          if (c < 8 && board[r * 9 + c + 1]) blocked++;
-          s += blocked * 7;
-          break;
-        }
-        case XE:
-          s -= 260 + (r >= 5 ? 18 : 6);
-          xeCount++;
-          break;
-        case XA:
-          s -= 210 + (r === 1 && c === 4 ? 14 : 0);
-          xaCount++;
-          break;
-        case XR: {
-          s -= 520 + PST_XR[sq];
-          if (c === kc0) s -= 18;
-          break;
-        }
-        case XC: {
-          s -= 465 + PST_XC[sq];
-          xcCount++;
-          // Pháo cùng cột Vua Trắng rất nguy hiểm
-          if (c === kc0) s -= 24;
-          break;
-        }
-        case XK:
-          s -= (r === 0 ? 18 : r === 1 ? 4 : -16);
-          break;
-      }
-    }
+      const r = (sq / COLS) | 0, c = sq - r * COLS;
+      const pSide = p < 8 ? 0 : 1;
+      const kind = p < 8 ? p : p - 8;
+      const midC = (COLS - 1) / 2;
+      const centerC = midC - Math.abs(c - midC);
+      const centerR = (ROWS - 1) / 2 - Math.abs(r - (ROWS - 1) / 2);
 
-    // Thưởng cặp quân phối hợp
-    if (bCount >= 2) s += 24;
-    if (xaCount >= 2) s -= 28; // Đủ cặp Sĩ giữ cung cực chắc
-    if (xeCount >= 2) s -= 20;
-    if (xcCount >= 2) s -= 24; // Song Pháo
+      let v = VAL[p];
+      if (VARIANT === 'chess') {
+        if (kind === 7) v += (pSide === 0 ? 6 - r : r - 1) * 14 + centerC * 5;
+        else if (kind === 5) v += centerC * 12 + centerR * 10;
+        else if (kind === 4) v += centerC * 7 + centerR * 6;
+        else if (kind === 3) v += centerC * 4 + (pSide === 0 ? (r <= 1 ? 20 : 0) : (r >= 6 ? 20 : 0));
+        else if (kind === 2) v += centerC * 4 + centerR * 4;
+        else if (kind === 1) v += (pSide === 0 ? (r === 7 ? 20 : -12 * (7 - r)) : (r === 0 ? 20 : -12 * r));
+      } else if (VARIANT === 'xiangqi') {
+        const crossed = pSide === 0 ? r <= 4 : r >= 5;
+        if (kind === 7) v += crossed ? 95 + centerC * 10 + (pSide === 0 ? (4 - r) * 12 : (r - 5) * 12) : 0;
+        else if (kind === 4) v += centerC * 10 + centerR * 8;
+        else if (kind === 6) v += (c === 4 ? 28 : centerC * 6) + (c === (pSide === 0 ? kc1 : kc0) ? 20 : 0);
+        else if (kind === 5) v += centerC * 6 + (c === (pSide === 0 ? kc1 : kc0) ? 20 : 0);
+        else if (kind === 2) v += (c === 4 ? 12 : 0);
+      } else {
+        // Hybrid
+        if (pSide === 0) {
+          if (kind === 7) v += (8 - r) * 14 + centerC * 4 + (r <= 2 ? (3 - r) * 35 : 0);
+          else if (kind === 5) v += centerC * 10 + centerR * 8;
+          else if (kind === 4) v += centerC * 8 + centerR * 7;
+          else if (kind === 3) v += centerC * 4 + (c === kc1 ? 18 : 0);
+          else if (kind === 2) v += centerC * 7 + centerR * 9;
+          else if (kind === 1) v += r >= 8 ? 24 : -18 * (8 - r);
+        } else {
+          if (kind === 7) v += r >= 5 ? 85 + (r - 5) * 18 + centerC * 9 : r * 6;
+          else if (kind === 4) v += centerC * 10 + centerR * 8;
+          else if (kind === 6) v += (c === 4 ? 26 : centerC * 5) + (c === kc0 ? 24 : 0);
+          else if (kind === 5) v += centerC * 4 + (c === kc0 ? 18 : 0);
+          else if (kind === 3) v += r >= 5 ? 18 : 6;
+        }
+      }
+      s += pSide === 0 ? v : -v;
+    }
 
     s = side === 0 ? s : -s;
     return s + 12;
@@ -489,7 +484,8 @@ function DTDQ_ENGINE_SOURCE() {
     for (let sq = 0; sq < SQ; sq++) {
       const p = board[sq];
       if (p === 0 || sideOf(p) !== side) continue;
-      if (side === 0 ? (p !== K && p !== P) : (p !== XK && p !== XP && p !== XA)) return true;
+      const kind = p < 8 ? p : p - 8;
+      if (kind !== 1 && kind !== 7) return true;
     }
     return false;
   }
@@ -502,7 +498,6 @@ function DTDQ_ENGINE_SOURCE() {
     return false;
   }
 
-  // ---------- Move ordering ----------
   function moveScore(m, ttm, ply) {
     if (m === ttm) return 1 << 30;
     const from = m & 127, to = (m >> 7) & 127, cap = board[to];
@@ -511,7 +506,7 @@ function DTDQ_ENGINE_SOURCE() {
     const kp = (ply < 127 ? ply : 127) * 2;
     if (killers[kp] === m) return 800000;
     if (killers[kp + 1] === m) return 790000;
-    const h = histTab[from * SQ + to];
+    const h = histTab[from * MAX_SQ + to];
     return h < 700000 ? h : 700000;
   }
 
@@ -530,7 +525,6 @@ function DTDQ_ENGINE_SOURCE() {
     if ((++nodes & 2047) === 0 && Date.now() > stopTime) stopped = true;
   }
 
-  // ---------- Search ----------
   function quiesce(alpha, beta, ply, side, qd) {
     checkTime();
     if (stopped) return 0;
@@ -545,7 +539,6 @@ function DTDQ_ENGINE_SOURCE() {
     for (let i = 0; i < moves.length; i++) {
       pickNext(moves, scores, i);
       const m = moves[i];
-      // Delta pruning nhẹ
       const capVal = VAL[board[(m >> 7) & 127]];
       if (stand + capVal + 200 < alpha && !(m >> 14)) continue;
       const cap = make(m);
@@ -562,7 +555,6 @@ function DTDQ_ENGINE_SOURCE() {
   function negamax(depth, alpha, beta, ply, side, allowNull) {
     checkTime();
     if (stopped) return 0;
-
     if (ply > 0 && isRepetition()) return 0;
 
     const inChk = attacked(kingSq[side], 1 - side);
@@ -584,7 +576,6 @@ function DTDQ_ENGINE_SOURCE() {
       }
     }
 
-    // Null-Move Pruning (tăng độ sâu tính toán thêm 2-3 ply!)
     if (allowNull && !isPv && !inChk && depth >= 3 && hasNonPawnMaterial(side)) {
       hash ^= ZSIDE;
       const R_RED = depth >= 6 ? 3 : 2;
@@ -632,7 +623,7 @@ function DTDQ_ENGINE_SOURCE() {
         if (quiet) {
           const kp = (ply < 127 ? ply : 127) * 2;
           if (killers[kp] !== m) { killers[kp + 1] = killers[kp]; killers[kp] = m; }
-          histTab[(m & 127) * SQ + ((m >> 7) & 127)] += depth * depth;
+          histTab[(m & 127) * MAX_SQ + ((m >> 7) & 127)] += depth * depth;
         }
         break;
       }
@@ -652,11 +643,12 @@ function DTDQ_ENGINE_SOURCE() {
 
   function decode(m, s) {
     const from = m & 127, to = (m >> 7) & 127, promo = m >> 14;
-    const fr = (from / 9) | 0, tr = (to / 9) | 0;
-    return { fromR: fr, fromC: from - fr * 9, toR: tr, toC: to - tr * 9, promo, s };
+    const fr = (from / COLS) | 0, tr = (to / COLS) | 0;
+    return { fromR: fr, fromC: from - fr * COLS, toR: tr, toC: to - tr * COLS, promo, s };
   }
 
   function search(params) {
+    configureVariant(params.variant);
     load(params.board, params.side, params.history);
     const side = params.side;
     const margin = params.margin | 0;
@@ -664,7 +656,7 @@ function DTDQ_ENGINE_SOURCE() {
     stopped = false;
     nodes = 0;
     killers.fill(0);
-    for (let i = 0; i < histTab.length; i++) histTab[i] >>= 2; // giữ lại 1 phần history
+    for (let i = 0; i < histTab.length; i++) histTab[i] >>= 2;
 
     const pseudo = [];
     gen(side, pseudo, false);

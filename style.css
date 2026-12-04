@@ -97,12 +97,18 @@ body {
   gap: 8px;
 }
 
-.mode-switch {
+.mode-switch,
+.variant-switch {
   display: inline-flex;
   background: #12151c;
   padding: 3px;
   border-radius: 10px;
   border: 1px solid var(--panel-border);
+}
+
+.variant-switch .btn-chip.active {
+  background: #3b82f6;
+  color: #ffffff;
 }
 
 .btn {
@@ -952,6 +958,16 @@ body.fullscreen-mode .board-frame {
   user-select: none;
 }
 
+.board.board-chess {
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  aspect-ratio: 1 / 1;
+}
+
+.board.board-chess::after {
+  display: none;
+}
+
 .board::after {
   content: '🌊  SỞ HÀ — HÁN GIỚI  🌊';
   position: absolute;
@@ -1085,6 +1101,23 @@ body.fullscreen-mode .board-frame {
   color: #16314d;
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.35);
   font-size: clamp(1.1rem, 2.7vw, 1.55rem);
+}
+
+.piece.chess-black {
+  background: radial-gradient(circle at 35% 30%, #3a4252, #181c24);
+  border: 2.5px solid #0f1218;
+  color: #f1f5f9;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.5);
+  font-size: clamp(1.1rem, 2.7vw, 1.55rem);
+}
+
+.piece.xiangqi-black {
+  background: radial-gradient(circle at 35% 30%, #fff4e0, #e6c697);
+  border: 2.5px solid #222933;
+  color: #161b22;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.4), inset 0 0 0 2px rgba(22, 27, 34, 0.25);
+  font-size: clamp(1rem, 2.5vw, 1.45rem);
+  font-family: "KaiTi", "STKaiti", "Noto Serif SC", serif;
 }
 
 .piece-badge {
