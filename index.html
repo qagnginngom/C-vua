@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Đông Tây Đối Quyết — Cờ Vua vs Cờ Tướng (9×10)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-container">
+    <!-- Update Notification Banner -->
+    <div id="update-banner" class="update-banner hidden" role="status">
+      <span id="update-text">🔔 Đã có phiên bản mới!</span>
+      <div class="update-actions">
+        <a id="update-link" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">⬇ Tải / Xem bản mới</a>
+        <button id="btn-dismiss-update" class="btn btn-secondary btn-sm">Để sau</button>
+      </div>
+    </div>
+
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-icon">⚔️</span>
+        <div>
+          <h1>Đông Tây Đối Quyết</h1>
+          <p class="subtitle">Cờ Vua vs Cờ Tướng • Bàn cờ lai 9×10 • <span id="app-version-label">v1.0.0</span></p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="mode-switch" role="group" aria-label="Chế độ chơi">
+          <button id="btn-mode-pvp" class="btn btn-chip active">2 Người</button>
+          <button id="btn-mode-ai" class="btn btn-chip">Đấu Máy (AI)</button>
+          <button id="btn-mode-online" class="btn btn-chip">🌐 Solo Online</button>
+        </div>
+        <button id="btn-undo" class="btn btn-secondary" title="Đi lại 1 nước">↩ Hoàn tác</button>
+        <button id="btn-reset" class="btn btn-primary">↻ Ván mới</button>
+        <button id="btn-rules" class="btn btn-secondary">📖 Luật chơi</button>
+        <button id="btn-check-update" class="btn btn-secondary" title="Kiểm tra phiên bản mới">🔄 Cập nhật</button>
+      </div>
+    </header>
+
+    <!-- Online Lobby Bar -->
+    <section id="online-bar" class="online-bar hidden">
+      <div class="online-group">
+        <button id="btn-create-room" class="btn btn-primary">＋ Tạo phòng</button>
+        <div id="room-info" class="room-info hidden">
+          <span>Mã phòng:</span>
+          <strong id="room-code-display" class="room-code">------</strong>
+          <button id="btn-copy-room" class="btn btn-secondary btn-sm">📋 Copy mã</button>
+        </div>
+      </div>
+
+      <div class="online-divider">hoặc</div>
+
+      <div class="online-group">
+        <input id="input-room-code" type="text" class="room-input" placeholder="Nhập mã phòng (vd: A1B2C3)" maxlength="12" />
+        <button id="btn-join-room" class="btn btn-secondary">Vào phòng</button>
+      </div>
+
+      <div id="online-status" class="online-status">Chưa kết nối phòng nào</div>
+    </section>
+
+    <!-- Side Negotiation Bar (Online) -->
+    <section id="negotiation-bar" class="negotiation-bar hidden">
+      <div class="neg-info">
+        <span class="neg-title">🤝 Thỏa thuận chọn phe:</span>
+        <span id="neg-summary" class="neg-summary">Hãy chọn phe bạn muốn cầm</span>
+      </div>
+      <div class="neg-actions">
+        <button id="btn-pick-chess" class="btn btn-secondary btn-sm">♔ Cầm Cờ Vua (Trắng)</button>
+        <button id="btn-pick-xiangqi" class="btn btn-secondary btn-sm">帥 Cầm Cờ Tướng (Đỏ)</button>
+        <button id="btn-pick-random" class="btn btn-primary btn-sm">🎲 Ngẫu nhiên</button>
+        <button id="btn-renegotiate" class="btn btn-secondary btn-sm hidden">⇄ Thỏa thuận lại</button>
+      </div>
+    </section>
+
+    <!-- AI Settings Bar -->
+    <section id="ai-bar" class="ai-bar hidden">
+      <div class="ai-row">
+        <div class="ai-group">
+          <label for="sel-ai-level">🤖 Cấp độ:</label>
+          <select id="sel-ai-level" class="ai-select"></select>
+        </div>
+        <div class="ai-group">
+          <label for="sel-ai-side">Bạn cầm:</label>
+          <select id="sel-ai-side" class="ai-select">
+            <option value="chess">♔ Cờ Vua (Trắng — đi trước)</option>
+            <option value="xiangqi">帥 Cờ Tướng (Đỏ)</option>
+          </select>
+        </div>
+        <div id="ai-level-desc" class="ai-level-desc"></div>
+      </div>
+      <div class="ai-row">
+        <div class="ai-group">
+          <label class="ai-toggle"><input type="checkbox" id="chk-gemini" /> Gemini cố vấn (cấp 5+)</label>
+          <input id="input-gemini-key" type="password" class="room-input key-input" placeholder="Dán Gemini API key" autocomplete="off" />
+          <input id="input-gemini-model" type="text" class="room-input key-input model-input" value="gemini-2.5-flash" title="Tên model Gemini" />
+          <button id="btn-save-gemini" class="btn btn-secondary btn-sm">Lưu</button>
+          <button id="btn-clear-gemini" class="btn btn-secondary btn-sm" title="Xoá key khỏi trình duyệt">Xoá key</button>
+        </div>
+        <div id="gemini-status" class="online-status">Gemini: tắt • Tokens đã dùng: 0</div>
+      </div>
+    </section>
+
+    <main class="main-layout">
+      <!-- Left Panel: Status & Captured -->
+      <aside class="side-panel left-panel">
+        <div class="card turn-card" id="turn-card">
+          <div class="turn-indicator" id="turn-indicator"></div>
+          <div>
+            <div class="turn-label">Lượt hiện tại</div>
+            <div class="turn-value" id="turn-text">Phe Cờ Vua (Trắng)</div>
+          </div>
+        </div>
+
+        <div class="card status-banner hidden" id="status-banner"></div>
+
+        <div class="card balance-card">
+          <div class="card-title">Tương quan lực lượng</div>
+          <div class="material-bar-wrap">
+            <div class="material-bar-xiangqi" id="bar-xiangqi" style="width: 50%"></div>
+            <div class="material-bar-chess" id="bar-chess" style="width: 50%"></div>
+          </div>
+          <div class="material-labels">
+            <span class="xiangqi-text">Cờ Tướng: <strong id="score-xiangqi">0</strong></span>
+            <span class="chess-text">Cờ Vua: <strong id="score-chess">0</strong></span>
+          </div>
+        </div>
+
+        <div class="card captured-card">
+          <div class="card-title">Quân đã mất</div>
+          <div class="captured-group">
+            <div class="captured-label xiangqi-text">Phe Cờ Tướng bị ăn:</div>
+            <div class="captured-list" id="captured-xiangqi"></div>
+          </div>
+          <div class="captured-group">
+            <div class="captured-label chess-text">Phe Cờ Vua bị ăn:</div>
+            <div class="captured-list" id="captured-chess"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center: The 9x10 Hybrid Board -->
+      <section class="board-section">
+        <div class="board-frame">
+          <div class="board-label-top">PHE CỜ TƯỚNG (ĐỎ)</div>
+          <div id="board" class="board" aria-label="Bàn cờ 9x10"></div>
+          <div class="board-label-bottom">PHE CỜ VUA (TRẮNG)</div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Move History & Quick Tips -->
+      <aside class="side-panel right-panel">
+        <div class="card ai-comment-card hidden" id="ai-comment-card">
+          <div class="card-title">🧠 Máy bình luận</div>
+          <div id="ai-comment" class="ai-comment">Chưa có nước đi.</div>
+        </div>
+
+        <div class="card history-card">
+          <div class="card-title">Lịch sử nước đi</div>
+          <ol id="move-history" class="move-history"></ol>
+        </div>
+
+        <div class="card tips-card">
+          <div class="card-title">Điểm cân bằng đặc biệt</div>
+          <ul class="tips-list">
+            <li><strong>16 vs 16:</strong> Cờ Vua có 7 Tốt + 1 Cận Vệ; Cờ Tướng đủ 16 quân.</li>
+            <li><strong>Hậu (♕):</strong> Giới hạn đi tối đa <strong>4 ô</strong> mỗi nước.</li>
+            <li><strong>Tượng Đỏ (相):</strong> Được phép <strong>qua Sông</strong> hỗ trợ tấn công.</li>
+            <li><strong>Pháo (炮):</strong> Dùng được <strong>quân cả 2 phe</strong> làm ngòi bắn!</li>
+            <li><strong>Lộ mặt Vua/Tướng:</strong> Hai Vua/Tướng không được nhìn thẳng mặt nhau trên cùng cột dọc.</li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Promotion Modal -->
+  <div id="promo-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content promo-content">
+      <h2>Phong cấp Tốt!</h2>
+      <p id="promo-desc">Chọn quân để thăng cấp:</p>
+      <div id="promo-options" class="promo-options"></div>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="rules-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content rules-content">
+      <div class="modal-header">
+        <h2>📖 Luật Chơi — Đông Tây Đối Quyết (9×10)</h2>
+        <button id="btn-close-rules" class="btn-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="rules-body">
+        <h3>1. Bàn cờ &amp; Mục tiêu</h3>
+        <p>Bàn cờ gồm <strong>9 cột × 10 hàng</strong>, đánh trong các <strong>ô vuông</strong>. Ở giữa là <strong>Sông</strong> (ngăn cách hàng 5 và 6). Phía Cờ Tướng có <strong>Cung 3×3</strong>. Mục tiêu là <strong>Chiếu bí</strong> Vua/Tướng của đối phương.</p>
+
+        <h3>2. Phe Cờ Vua (Trắng — Ở dưới, 16 quân)</h3>
+        <ul>
+          <li><strong>Vua (♔):</strong> Đi 1 ô mọi hướng. Không được đối mặt trực tiếp với Tướng Đỏ trên cùng cột dọc.</li>
+          <li><strong>Hậu (♕):</strong> Đi thẳng hoặc chéo, nhưng <strong>tối đa 4 ô</strong> mỗi nước để cân bằng.</li>
+          <li><strong>Xe (♖):</strong> Đi thẳng/ngang không giới hạn.</li>
+          <li><strong>Tượng (♗):</strong> Đi chéo không giới hạn.</li>
+          <li><strong>Mã (♘):</strong> Đi chữ L, nhảy qua quân bình thường.</li>
+          <li><strong>Cận Vệ (⛨):</strong> Đứng cạnh Vua ở hàng cuối, đi 1 ô mọi hướng (bảo vệ cánh phải và bù đối xứng 9 cột).</li>
+          <li><strong>Tốt (♙ — 7 quân):</strong> Đi thẳng 1 ô (hàng đầu được đi 2 ô), ăn chéo 1 ô. Xuống hàng cuối phong thành <strong>Xe, Mã hoặc Tượng</strong> (không phong Hậu).</li>
+        </ul>
+
+        <h3>3. Phe Cờ Tướng (Đỏ — Ở trên, 16 quân)</h3>
+        <ul>
+          <li><strong>Tướng (帥) &amp; Sĩ (仕):</strong> Chỉ đi trong Cung 3×3 (Tướng đi thẳng/ngang 1 ô, Sĩ đi chéo 1 ô).</li>
+          <li><strong>Tượng (相):</strong> Đi chéo đúng 2 ô (vẫn bị cản mắt Tượng), nhưng <strong>được phép qua Sông</strong>!</li>
+          <li><strong>Mã (馬):</strong> Đi chữ L, vẫn bị cản chân nếu có quân đứng ngay sát theo hướng đi.</li>
+          <li><strong>Xe (車):</strong> Đi thẳng/ngang không giới hạn.</li>
+          <li><strong>Pháo (炮):</strong> Đi như Xe, ăn quân bằng cách nhảy qua đúng <strong>1 quân ngòi của bất kỳ phe nào</strong>.</li>
+          <li><strong>Tốt (兵 — 5 quân):</strong> Chưa qua sông chỉ đi thẳng 1 ô. Qua sông được đi thẳng hoặc ngang 1 ô. Xuống hàng cuối phe Trắng được phong thành <strong>Pháo hoặc Mã</strong>!</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="engine.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
