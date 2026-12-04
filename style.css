@@ -697,6 +697,131 @@ body {
   width: 100%;
 }
 
+.vfx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 15;
+}
+
+/* Meme Speech Bubble on Checking Piece */
+.meme-bubble {
+  position: absolute;
+  bottom: 92%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fffbe6;
+  color: #16181d;
+  border: 2px solid #e03131;
+  border-radius: 10px;
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+  z-index: 18;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  animation: memeBounce 0.75s ease-in-out infinite alternate;
+}
+
+.meme-bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 5px 5px 0 5px;
+  border-style: solid;
+  border-color: #e03131 transparent transparent transparent;
+}
+
+@keyframes memeBounce {
+  from { transform: translate(-50%, 0) scale(1); }
+  to { transform: translate(-50%, -4px) scale(1.04); }
+}
+
+/* 5-Stage Storm Colors (Đỏ -> Xanh dương -> Hồng -> Xanh lục -> Đen) */
+.cell.storm-warn-1 { box-shadow: inset 0 0 0 3px #ef4444, inset 0 0 12px rgba(239, 68, 68, 0.6); }
+.cell.storm-warn-2 { box-shadow: inset 0 0 0 3px #3b82f6, inset 0 0 12px rgba(59, 130, 246, 0.6); }
+.cell.storm-warn-3 { box-shadow: inset 0 0 0 3px #ec4899, inset 0 0 12px rgba(236, 72, 153, 0.6); }
+.cell.storm-warn-4 { box-shadow: inset 0 0 0 3px #22c55e, inset 0 0 12px rgba(34, 197, 94, 0.6); }
+.cell.storm-warn-5 { box-shadow: inset 0 0 0 3px #111827, inset 0 0 14px rgba(0, 0, 0, 0.85); }
+
+.cell.storm-locked-1 { border: 1px solid rgba(239, 68, 68, 0.65); }
+.cell.storm-locked-2 { border: 1px solid rgba(59, 130, 246, 0.65); }
+.cell.storm-locked-3 { border: 1px solid rgba(236, 72, 153, 0.65); }
+.cell.storm-locked-4 { border: 1px solid rgba(34, 197, 94, 0.65); }
+.cell.storm-locked-5 { border: 1px solid rgba(255, 255, 255, 0.35); background: #0a0a0f !important; }
+
+/* Fullscreen Board Mode */
+.fs-mini-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 720px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  margin-bottom: 8px;
+}
+
+.fs-turn-text {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.fs-mini-actions {
+  display: flex;
+  gap: 8px;
+}
+
+body.fullscreen-mode .app-container {
+  max-width: 100%;
+  padding: 8px 14px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+body.fullscreen-mode .top-bar,
+body.fullscreen-mode .online-bar,
+body.fullscreen-mode .negotiation-bar,
+body.fullscreen-mode .ai-bar,
+body.fullscreen-mode .side-panel {
+  display: none !important;
+}
+
+body.fullscreen-mode .deathmatch-bar {
+  width: 100%;
+  max-width: 760px;
+  margin-bottom: 8px;
+}
+
+body.fullscreen-mode .main-layout {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  justify-content: center;
+  align-items: center;
+}
+
+body.fullscreen-mode .board-section {
+  flex-direction: column;
+  align-items: center;
+}
+
+body.fullscreen-mode .board-frame {
+  max-width: min(94vw, calc((100vh - 135px) * 0.9));
+  padding: 10px 12px;
+}
+
 /* Tu Tiên Cutscene FX Overlay */
 .fx-overlay {
   position: absolute;

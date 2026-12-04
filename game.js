@@ -99,6 +99,12 @@ const btnPickXiangqi = document.getElementById('btn-pick-xiangqi');
 const btnPickRandom = document.getElementById('btn-pick-random');
 const btnRenegotiate = document.getElementById('btn-renegotiate');
 const btnRules = document.getElementById('btn-rules');
+const btnFullscreen = document.getElementById('btn-fullscreen');
+const btnExitFullscreen = document.getElementById('btn-exit-fullscreen');
+const fsMiniBarEl = document.getElementById('fs-mini-bar');
+const fsTurnTextEl = document.getElementById('fs-turn-text');
+const btnFsSound = document.getElementById('btn-fs-sound');
+const btnFsExit = document.getElementById('btn-fs-exit');
 const btnSound = document.getElementById('btn-sound');
 const btnMapClassic = document.getElementById('btn-map-classic');
 const btnMapDeathmatch = document.getElementById('btn-map-deathmatch');
@@ -107,6 +113,7 @@ const stormStatusEl = document.getElementById('storm-status');
 const oppMindHintEl = document.getElementById('opp-mind-hint');
 const btnMindRead = document.getElementById('btn-mind-read');
 const boardFrameEl = document.getElementById('board-frame');
+const vfxCanvasEl = document.getElementById('vfx-canvas');
 const fxOverlayEl = document.getElementById('fx-overlay');
 const fxTitleEl = document.getElementById('fx-title');
 const fxSubEl = document.getElementById('fx-sub');
@@ -243,50 +250,252 @@ function triggerFX(title, sub = '', shake = false) {
 }
 
 // --- Bản đồ Tử Chiến (Chỉ hoạt động ở Solo Online) ---
+// 5 vòng Bo theo đúng thứ tự: Đỏ -> Xanh dương -> Hồng -> Xanh lục -> Đen
+const STORM_STAGES = [
+  { id: 1, icon: '🔴', label: 'Bo 1 (Đỏ)', desc: 'giữa cột A & I', warnAt: 8, lockAt: 10, color: '#ef4444', match: (r, c) => (c === 0 || c === 8) && r >= 3 && r <= 6 },
+  { id: 2, icon: '🔵', label: 'Bo 2 (Xanh dương)', desc: 'toàn bộ cột A & I', warnAt: 16, lockAt: 18, color: '#3b82f6', match: (r, c) => c === 0 || c === 8 },
+  { id: 3, icon: '🩷', label: 'Bo 3 (Hồng)', desc: '2 đầu cột B & H', warnAt: 24, lockAt: 26, color: '#ec4899', match: (r, c) => (c === 1 || c === 7) && (r <= 2 || r >= 7) },
+  { id: 4, icon: '🟢', label: 'Bo 4 (Xanh lục)', desc: 'toàn bộ cột B & H', warnAt: 32, lockAt: 34, color: '#22c55e', match: (r, c) => c === 1 || c === 7 },
+  { id: 5, icon: '⚫', label: 'Bo 5 (Đen)', desc: 'hàng đáy 1 & 10', warnAt: 40, lockAt: 42, color: '#a855f7', match: (r, c) => r === 0 || r === 9 },
+];
+
+const CHECK_MEMES = [
+  '👀 Chạy đi đâu bạn ei!',
+  '💀 Alo 115 tới hốt Vua!',
+  '😏 Né đi gà ơi!',
+  '🔥 Chiếu phát rụng nụ!',
+  '🗿 Hết cứu rồi bro!',
+  '⚡ Tới công chuyện!',
+  '😂 Khoanh tay chịu trói!',
+  '🫡 Kiếp này bỏ đi bro!',
+];
+
+let isFullscreen = false;
+
 function isDeathmatchActive() {
   return gameMode === 'online' && onlineMap === 'deathmatch';
 }
 
-function isCellStormLocked(r, c, plies = history.length) {
-  if (!isDeathmatchActive()) return false;
-  if (plies >= 14 && (c === 0 || c === 8)) return true;
-  if (plies >= 26 && (c === 1 || c === 7)) return true;
-  if (plies >= 38 && (r === 0 || r === 9)) return true;
-  return false;
+function getCellStormLockStage(r, c, plies = history.length) {
+  if (!isDeathmatchActive()) return 0;
+  for (let i = 0; i < STORM_STAGES.length; i++) {
+    const st = STORM_STAGES[i];
+    if (plies >= st.lockAt && st.match(r, c)) return st.id;
+  }
+  return 0;
 }
 
-function isCellStormWarn(r, c, plies = history.length) {
-  if (!isDeathmatchActive()) return false;
-  if (plies >= 12 && plies < 14 && (c === 0 || c === 8)) return true;
-  if (plies >= 24 && plies < 26 && (c === 1 || c === 7)) return true;
-  if (plies >= 36 && plies < 38 && (r === 0 || r === 9)) return true;
-  return false;
+function getCellStormWarnStage(r, c, plies = history.length) {
+  if (!isDeathmatchActive()) return 0;
+  if (getCellStormLockStage(r, c, plies) > 0) return 0;
+  for (let i = 0; i < STORM_STAGES.length; i++) {
+    const st = STORM_STAGES[i];
+    if (plies >= st.warnAt && plies < st.lockAt && st.match(r, c)) return st.id;
+  }
+  return 0;
+}
+
+function isCellStormLocked(r, c, plies = history.length) {
+  return getCellStormLockStage(r, c, plies) > 0;
+}
+
+// --- Donghua Tiên Nghịch Canvas VFX Engine ---
+let vfxItems = [];
+let vfxRaf = null;
+
+function isBoardFlipped() {
+  return (gameMode === 'online' && mySide === SIDE_XIANGQI) || (gameMode === 'ai' && aiSide === SIDE_CHESS);
+}
+
+function cellCenterPx(r, c, w, h) {
+  const flipped = isBoardFlipped();
+  const vr = flipped ? ROWS - 1 - r : r;
+  const vc = flipped ? COLS - 1 - c : c;
+  return { x: ((vc + 0.5) / COLS) * w, y: ((vr + 0.5) / ROWS) * h };
+}
+
+function startVfxLoop() {
+  if (vfxRaf || !vfxCanvasEl) return;
+  const ctx = vfxCanvasEl.getContext('2d');
+  const tick = (now) => {
+    const rect = vfxCanvasEl.getBoundingClientRect();
+    if (vfxCanvasEl.width !== Math.round(rect.width) || vfxCanvasEl.height !== Math.round(rect.height)) {
+      vfxCanvasEl.width = Math.max(1, Math.round(rect.width));
+      vfxCanvasEl.height = Math.max(1, Math.round(rect.height));
+    }
+    const w = vfxCanvasEl.width;
+    const h = vfxCanvasEl.height;
+    ctx.clearRect(0, 0, w, h);
+
+    vfxItems = vfxItems.filter((it) => now - it.start < it.dur);
+    for (const it of vfxItems) {
+      const t = Math.min(1, (now - it.start) / it.dur);
+      const alpha = 1 - t;
+
+      if (it.kind === 'slash') {
+        // Kiếm khí xé ngang từ quân đánh tới quân bị ăn
+        const p1 = cellCenterPx(it.fromR, it.fromC, w, h);
+        const p2 = cellCenterPx(it.toR, it.toC, w, h);
+        const curX = p1.x + (p2.x - p1.x) * Math.min(1, t * 2.4);
+        const curY = p1.y + (p2.y - p1.y) * Math.min(1, t * 2.4);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = it.color;
+        ctx.shadowColor = it.color;
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = (it.heavy ? 7 : 4) * (1 - t * 0.6);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(curX, curY);
+        ctx.stroke();
+        // Lõi sáng trắng bên trong kiếm khí
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = (it.heavy ? 2.5 : 1.5) * alpha;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(curX, curY);
+        ctx.stroke();
+        ctx.restore();
+      } else if (it.kind === 'array') {
+        // Trận pháp Tu Tiên xoay + sóng xung kích tại ô bị ăn
+        const pt = cellCenterPx(it.r, it.c, w, h);
+        const maxRad = (w / COLS) * (it.heavy ? 1.55 : 0.95);
+        const rad = maxRad * (0.35 + t * 0.75);
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(t * Math.PI * 1.4);
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = it.color;
+        ctx.shadowColor = it.color;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = it.heavy ? 2.8 : 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        // Ngôi sao 6 cánh / ấn ký bát quái
+        if (it.heavy) {
+          for (let tri = 0; tri < 2; tri++) {
+            ctx.beginPath();
+            for (let k = 0; k < 3; k++) {
+              const a = (k * 2 * Math.PI) / 3 + (tri * Math.PI) / 3;
+              const px = Math.cos(a) * rad * 0.85;
+              const py = Math.sin(a) * rad * 0.85;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      } else if (it.kind === 'sparks') {
+        const pt = cellCenterPx(it.r, it.c, w, h);
+        ctx.save();
+        for (const sp of it.list) {
+          const dist = sp.speed * t * (w / 9);
+          const x = pt.x + Math.cos(sp.ang) * dist;
+          const y = pt.y + Math.sin(sp.ang) * dist;
+          ctx.globalAlpha = Math.max(0, 1 - t * 1.15);
+          ctx.fillStyle = sp.color;
+          ctx.shadowColor = sp.color;
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.arc(x, y, sp.size * (1 - t * 0.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (it.kind === 'bolt') {
+        // Tia sét Thiên Kiếp đánh từ trên xuống ô bo
+        const pt = cellCenterPx(it.r, it.c, w, h);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = it.color;
+        ctx.shadowColor = it.color;
+        ctx.shadowBlur = 16;
+        ctx.lineWidth = 3 * alpha + 1;
+        ctx.beginPath();
+        ctx.moveTo(pt.x + it.seed * 12, 0);
+        const segs = 6;
+        for (let s = 1; s <= segs; s++) {
+          const ratio = s / segs;
+          const jitter = s === segs ? 0 : Math.sin(s * 9 + it.seed * 20) * 14;
+          ctx.lineTo(pt.x + jitter, pt.y * ratio);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (vfxItems.length > 0) {
+      vfxRaf = requestAnimationFrame(tick);
+    } else {
+      ctx.clearRect(0, 0, w, h);
+      vfxRaf = null;
+    }
+  };
+  vfxRaf = requestAnimationFrame(tick);
+}
+
+function spawnCaptureVFX(fromR, fromC, toR, toC, attackerSide, heavy) {
+  if (!isDeathmatchActive()) return;
+  const now = performance.now();
+  const mainColor = attackerSide === SIDE_XIANGQI ? '#ff4d4f' : '#38bdf8';
+  const subColor = heavy ? '#facc15' : '#e879f9';
+  const count = heavy ? 42 : 20;
+  const sparks = [];
+  for (let i = 0; i < count; i++) {
+    sparks.push({
+      ang: Math.random() * Math.PI * 2,
+      speed: (heavy ? 0.5 : 0.3) + Math.random() * (heavy ? 1.45 : 0.85),
+      size: (heavy ? 2.5 : 1.8) + Math.random() * 2.5,
+      color: i % 2 === 0 ? mainColor : subColor,
+    });
+  }
+  vfxItems.push({ kind: 'slash', fromR, fromC, toR, toC, color: mainColor, heavy, start: now, dur: heavy ? 680 : 420 });
+  vfxItems.push({ kind: 'array', r: toR, c: toC, color: subColor, heavy, start: now, dur: heavy ? 880 : 520 });
+  vfxItems.push({ kind: 'sparks', r: toR, c: toC, list: sparks, start: now, dur: heavy ? 780 : 480 });
+  startVfxLoop();
+}
+
+function spawnLightningVFX(cells, color) {
+  if (!isDeathmatchActive()) return;
+  const now = performance.now();
+  cells.slice(0, 14).forEach((pos, idx) => {
+    vfxItems.push({ kind: 'bolt', r: pos.r, c: pos.c, color, seed: idx + Math.random(), start: now + idx * 25, dur: 650 });
+  });
+  startVfxLoop();
 }
 
 function applyStormCollapse() {
   if (!isDeathmatchActive()) return false;
   const plies = history.length;
-  if (plies !== 14 && plies !== 26 && plies !== 38) return false;
+  const stage = STORM_STAGES.find((st) => st.lockAt === plies);
+  if (!stage) return false;
 
   const struck = [];
+  const struckCells = [];
   let kingDead = false;
   let genDead = false;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (isCellStormLocked(r, c, plies) && board[r][c]) {
-        const p = board[r][c];
-        struck.push(PIECE_META[p.type].symbol);
-        if (p.type === 'K') kingDead = true;
-        if (p.type === 'k') genDead = true;
-        captured[p.side].push(p.type);
-        board[r][c] = null;
+      if (stage.match(r, c)) {
+        struckCells.push({ r, c });
+        if (board[r][c]) {
+          const p = board[r][c];
+          struck.push(PIECE_META[p.type].symbol);
+          if (p.type === 'K') kingDead = true;
+          if (p.type === 'k') genDead = true;
+          captured[p.side].push(p.type);
+          board[r][c] = null;
+        }
       }
     }
   }
 
   playSfx('storm');
-  const stageName = plies === 14 ? 'Bo 1: Khóa cột A & I' : plies === 26 ? 'Bo 2: Khóa cột B & H' : 'Bo 3: Khóa hàng 1 & 10';
-  const sub = struck.length ? `${stageName} — Sét đánh tan: ${struck.join(' ')}` : `${stageName} đã đóng băng!`;
+  spawnLightningVFX(struckCells, stage.color);
+  const sub = struck.length ? `${stage.icon} ${stage.label} (${stage.desc}) — Sét đánh tan: ${struck.join(' ')}` : `${stage.icon} ${stage.label} đã đóng băng ${stage.desc}!`;
   triggerFX('⚡ THIÊN KIẾP GIÁNG LÂM!', sub, true);
 
   if (kingDead || genDead) {
@@ -302,23 +511,20 @@ function applyStormCollapse() {
 function updateDeathmatchHUD() {
   const show = isDeathmatchActive() && onlineConnected;
   deathmatchBarEl.classList.toggle('hidden', !show);
+  if (btnExitFullscreen) btnExitFullscreen.classList.toggle('hidden', !isFullscreen);
   if (!show) return;
 
   const plies = history.length;
-  if (plies < 12) {
-    stormStatusEl.textContent = `⚡ Lôi Kiếp Bo 1: còn ${14 - plies} nước (khóa cột A & I)`;
-  } else if (plies < 14) {
-    stormStatusEl.textContent = `🚨 CẢNH BÁO BO 1: còn ${14 - plies} nước! Chạy khỏi cột A & I ngay!`;
-  } else if (plies < 24) {
-    stormStatusEl.textContent = `⚡ Lôi Kiếp Bo 2: còn ${26 - plies} nước (khóa cột B & H)`;
-  } else if (plies < 26) {
-    stormStatusEl.textContent = `🚨 CẢNH BÁO BO 2: còn ${26 - plies} nước! Chạy khỏi cột B & H ngay!`;
-  } else if (plies < 36) {
-    stormStatusEl.textContent = `⚡ Lôi Kiếp Bo 3: còn ${38 - plies} nước (khóa hàng đáy 1 & 10)`;
-  } else if (plies < 38) {
-    stormStatusEl.textContent = `🚨 CẢNH BÁO BO 3: còn ${38 - plies} nước! Vua & Tướng rời hàng đáy!`;
+  const nextStage = STORM_STAGES.find((st) => plies < st.lockAt);
+  if (nextStage) {
+    const left = nextStage.lockAt - plies;
+    if (plies >= nextStage.warnAt) {
+      stormStatusEl.textContent = `🚨 SẮP GIẬT ${nextStage.icon} ${nextStage.label}: còn ${left} nước! Rời khỏi ${nextStage.desc}!`;
+    } else {
+      stormStatusEl.textContent = `${nextStage.icon} ${nextStage.label}: còn ${left} nước (khóa ${nextStage.desc})`;
+    }
   } else {
-    stormStatusEl.textContent = '🔥 BO CUỐI ĐÃ KHÉP — TỬ CHIẾN TRUNG TÂM!';
+    stormStatusEl.textContent = '⚫ BO CUỐI ĐÃ KHÉP — TỬ CHIẾN TRUNG TÂM!';
   }
 
   oppMindHintEl.textContent = oppIsSelecting
@@ -343,10 +549,43 @@ function updateMapCardsUI() {
   btnMapClassic.classList.toggle('active', onlineMap === 'classic');
   btnMapDeathmatch.classList.toggle('active', onlineMap === 'deathmatch');
   btnMapDeathmatch.classList.toggle('deathmatch', onlineMap === 'deathmatch');
-  // Khách không tự đổi bản đồ của chủ phòng khi đã kết nối
   const lockForGuest = onlineConnected && !isHost;
   btnMapClassic.disabled = lockForGuest;
   btnMapDeathmatch.disabled = lockForGuest;
+}
+
+function findCheckingPieces(b, checkedSide) {
+  const royal = findRoyal(b, checkedSide);
+  if (!royal) return [];
+  const enemySide = checkedSide === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS;
+  const attackers = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const p = b[r][c];
+      if (p && p.side === enemySide) {
+        const attacks = getPseudoMoves(b, r, c);
+        if (attacks.some((m) => m.r === royal.r && m.c === royal.c)) {
+          attackers.push({ r, c });
+        }
+      }
+    }
+  }
+  return attackers;
+}
+
+function toggleFullscreen(forceState = null) {
+  isFullscreen = forceState !== null ? forceState : !isFullscreen;
+  document.body.classList.toggle('fullscreen-mode', isFullscreen);
+  if (fsMiniBarEl) fsMiniBarEl.classList.toggle('hidden', !isFullscreen);
+  if (btnFullscreen) btnFullscreen.textContent = isFullscreen ? '✕ Thoát Full' : '⛶ Full';
+  updateDeathmatchHUD();
+  try {
+    if (isFullscreen && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else if (!isFullscreen && document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch (e) { /* fallback CSS fullscreen works seamlessly */ }
 }
 
 function inBounds(r, c) {
@@ -442,6 +681,11 @@ function getPseudoMoves(b, r, c) {
     case 'a':
       for (const [dr, dc] of diag) {
         if (inPalace(r + dr, c + dc)) addIfValid(r + dr, c + dc);
+      }
+      if (isDeathmatchActive()) {
+        for (const [dr, dc] of [[0, -1], [0, 1]]) {
+          if (inPalace(r + dr, c + dc)) addIfValid(r + dr, c + dc);
+        }
       }
       break;
     case 'e':
@@ -649,19 +893,21 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
     oppIsSelecting = false;
   }
 
-  // Âm thanh & Tuyệt Kỹ Tu Tiên khi ăn quân lớn
-  const heavyTypes = ['Q', 'R', 'r', 'c'];
-  if (target && heavyTypes.includes(target.type)) {
-    playSfx('heavy');
-    const fxTitles = {
-      Q: '🔥 TRẢM HẬU PHÁ TRẬN!',
-      R: '⚡ ĐOẠN XA NHẤT KÍCH!',
-      r: '⚡ ĐOẠN XA NHẤT KÍCH!',
-      c: '☄️ PHÁ PHÁO KINH THIÊN!',
-    };
-    triggerFX(fxTitles[target.type] || '⚡ ĐẠI SÁT!', `${PIECE_META[moving.type].symbol} hạ gục ${PIECE_META[target.type].name}!`, true);
-  } else if (target) {
-    playSfx('capture');
+  // Âm thanh & Tuyệt Kỹ Tiên Nghịch khi ăn quân
+  const heavyTypes = ['Q', 'R', 'r', 'c', 'B', 'N', 'h', 'e'];
+  if (target) {
+    const isHeavy = heavyTypes.includes(target.type);
+    spawnCaptureVFX(fromR, fromC, toR, toC, moving.side, isHeavy);
+    if (isHeavy) {
+      playSfx('heavy');
+      const xSkills = ['⚡ CỰC CẢNH THẦN THỨC!', '🔥 CẤM PHIÊN TẾ THIÊN!', '⚔️ ĐẠP THIÊN NHẤT KIẾM!', '☄️ SÁT LỤC TIÊN QUYẾT!'];
+      const cSkills = ['👑 THÁNH QUANG TRẢM PHÁ!', '⚡ LÔI ĐÌNH VẠN QUÂN!', '🔥 PHÁ THIÊN NHẤT KÍCH!', '⚔️ HỦY DIỆT CHI KIẾM!'];
+      const pool = moving.side === SIDE_XIANGQI ? xSkills : cSkills;
+      const title = pool[(history.length + toR + toC) % pool.length];
+      triggerFX(title, `${PIECE_META[moving.type].symbol} ${PIECE_META[moving.type].name} tiêu diệt ${PIECE_META[target.type].symbol} ${PIECE_META[target.type].name}!`, true);
+    } else {
+      playSfx('capture');
+    }
   } else {
     playSfx('move');
   }
@@ -1266,9 +1512,8 @@ function render() {
   boardEl.innerHTML = '';
   const inCheckSide = isInCheck(board, turn) ? turn : null;
   const royalPos = inCheckSide ? findRoyal(board, inCheckSide) : null;
-  const isFlipped =
-    (gameMode === 'online' && mySide === SIDE_XIANGQI) ||
-    (gameMode === 'ai' && aiSide === SIDE_CHESS);
+  const checkingAttackers = inCheckSide && isDeathmatchActive() ? findCheckingPieces(board, inCheckSide) : [];
+  const isFlipped = isBoardFlipped();
 
   boardLabelTopEl.textContent = isFlipped ? 'PHE CỜ VUA (TRẮNG)' : 'PHE CỜ TƯỚNG (ĐỎ)';
   boardLabelTopEl.style.color = isFlipped ? '#a8d5ff' : '#ff9c9c';
@@ -1285,8 +1530,10 @@ function render() {
       cell.className = `cell ${isLight ? 'light' : 'dark'}`;
 
       if (inPalace(r, c)) cell.classList.add('palace');
-      if (isCellStormLocked(r, c)) cell.classList.add('storm-locked');
-      else if (isCellStormWarn(r, c)) cell.classList.add('storm-warn');
+      const lockSt = getCellStormLockStage(r, c);
+      const warnSt = getCellStormWarnStage(r, c);
+      if (lockSt > 0) cell.classList.add('storm-locked', `storm-locked-${lockSt}`);
+      else if (warnSt > 0) cell.classList.add('storm-warn', `storm-warn-${warnSt}`);
       if (mindRevealedCell && mindRevealedCell.r === r && mindRevealedCell.c === c) {
         cell.classList.add('mind-revealed');
       }
@@ -1329,6 +1576,14 @@ function render() {
           pieceEl.appendChild(badge);
         }
         cell.appendChild(pieceEl);
+
+        // Meme hài hước trên quân đang Chiếu Tướng (Map Tử Chiến)
+        if (checkingAttackers.length > 0 && checkingAttackers[0].r === r && checkingAttackers[0].c === c) {
+          const memeEl = document.createElement('div');
+          memeEl.className = 'meme-bubble';
+          memeEl.textContent = CHECK_MEMES[(history.length + r + c) % CHECK_MEMES.length];
+          cell.appendChild(memeEl);
+        }
       }
 
       cell.addEventListener('click', () => onCellClick(r, c));
@@ -1404,6 +1659,7 @@ function render() {
   moveHistoryEl.scrollTop = moveHistoryEl.scrollHeight;
 
   btnUndo.disabled = gameMode === 'online' || gameMode === 'aivai' || history.length === 0 || pendingPromo !== null;
+  if (fsTurnTextEl) fsTurnTextEl.textContent = turnTextEl.textContent;
   updateDeathmatchHUD();
   updateMapCardsUI();
 }
@@ -1728,9 +1984,20 @@ btnMindRead.addEventListener('click', () => {
   }, 3000);
 });
 
-btnSound.addEventListener('click', () => {
+function toggleSound() {
   soundEnabled = !soundEnabled;
-  btnSound.textContent = soundEnabled ? '🔊' : '🔇';
+  const icon = soundEnabled ? '🔊' : '🔇';
+  btnSound.textContent = icon;
+  if (btnFsSound) btnFsSound.textContent = icon;
+}
+
+btnSound.addEventListener('click', toggleSound);
+if (btnFsSound) btnFsSound.addEventListener('click', toggleSound);
+if (btnFullscreen) btnFullscreen.addEventListener('click', () => toggleFullscreen());
+if (btnFsExit) btnFsExit.addEventListener('click', () => toggleFullscreen(false));
+if (btnExitFullscreen) btnExitFullscreen.addEventListener('click', () => toggleFullscreen(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isFullscreen) toggleFullscreen(false);
 });
 
 function generateRoomCode() {

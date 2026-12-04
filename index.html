@@ -36,6 +36,7 @@
         <button id="btn-undo" class="btn btn-secondary" title="Đi lại 1 nước">↩ Hoàn tác</button>
         <button id="btn-reset" class="btn btn-primary">↻ Ván mới</button>
         <button id="btn-rules" class="btn btn-secondary">📖 Luật chơi</button>
+        <button id="btn-fullscreen" class="btn btn-secondary" title="Chế độ bàn cờ toàn màn hình">⛶ Full</button>
         <button id="btn-sound" class="btn btn-secondary" title="Bật/tắt âm thanh">🔊</button>
         <button id="btn-check-update" class="btn btn-secondary" title="Kiểm tra phiên bản mới">🔄 Cập nhật</button>
       </div>
@@ -73,7 +74,7 @@
           </button>
           <button id="btn-map-deathmatch" class="map-card" type="button">
             <div class="map-card-title">🔥 Bản đồ Tử Chiến (Chỉ Online)</div>
-            <div class="map-card-desc">Chạy Bo Lôi Kiếp thu hẹp bàn cờ + 👁️ Đọc Tâm Thuật soi quân địch + ⚡ Tuyệt Kỹ Tu Tiên!</div>
+            <div class="map-card-desc">Bo Lôi Kiếp 5 vòng (Đỏ→Xanh dương→Hồng→Xanh lục→Đen) + Sĩ đi ngang + 👁️ Đọc Tâm Thuật + Meme chiếu tướng + ⚡ VFX Tiên Nghịch!</div>
           </button>
         </div>
       </div>
@@ -83,11 +84,12 @@
     <section id="deathmatch-bar" class="deathmatch-bar hidden">
       <div class="dm-storm-info">
         <span class="dm-badge">🔥 TỬ CHIẾN</span>
-        <span id="storm-status" class="storm-status">⚡ Lôi Kiếp Bo 1: còn 14 nước (khóa cột A &amp; I)</span>
+        <span id="storm-status" class="storm-status">🔴 Bo 1 (Đỏ): còn 10 nước (khóa giữa cột A &amp; I)</span>
       </div>
       <div class="dm-mind-group">
         <span id="opp-mind-hint" class="opp-mind-hint">👁️ Đối thủ đang quan sát...</span>
         <button id="btn-mind-read" class="btn btn-mind btn-sm" title="Soi quân đối thủ đang chọn trong 3 giây (hồi chiêu 5 lượt)">👁️ Đọc Tâm Thuật</button>
+        <button id="btn-exit-fullscreen" class="btn btn-secondary btn-sm hidden">✕ Thoát Full</button>
       </div>
     </section>
 
@@ -220,10 +222,18 @@
 
       <!-- Center: The 9x10 Hybrid Board -->
       <section class="board-section">
+        <div id="fs-mini-bar" class="fs-mini-bar hidden">
+          <span id="fs-turn-text" class="fs-turn-text">Lượt hiện tại</span>
+          <div class="fs-mini-actions">
+            <button id="btn-fs-sound" class="btn btn-secondary btn-sm">🔊</button>
+            <button id="btn-fs-exit" class="btn btn-primary btn-sm">✕ Thoát Full</button>
+          </div>
+        </div>
         <div class="board-frame" id="board-frame">
           <div class="board-label-top">PHE CỜ TƯỚNG (ĐỎ)</div>
           <div class="board-wrap">
             <div id="board" class="board" aria-label="Bàn cờ 9x10"></div>
+            <canvas id="vfx-canvas" class="vfx-canvas" aria-hidden="true"></canvas>
             <div id="fx-overlay" class="fx-overlay hidden" aria-hidden="true">
               <div id="fx-title" class="fx-title"></div>
               <div id="fx-sub" class="fx-sub"></div>
@@ -306,9 +316,11 @@
           <li><strong>🗺️ Bản đồ Thường (Cổ Điển):</strong> Đánh thuần chiến thuật 9×10 tiêu chuẩn, không có vòng bo hay kỹ năng đặc biệt.</li>
           <li><strong>🔥 Bản đồ Tử Chiến (Chỉ dành cho Solo Online):</strong>
             <ul>
-              <li><strong>⏳ Bàn cờ Chạy Bo (Lôi Kiếp):</strong> Nước 14 khóa cột biên A &amp; I (cảnh báo trước 2 nước); nước 26 khóa tiếp cột B &amp; H; nước 38 khóa hàng đáy 1 &amp; 10. Quân nào còn kẹt trong ô bị khóa khi Lôi Kiếp giáng xuống sẽ bị sét đánh bay màu!</li>
-              <li><strong>👁️ Đọc Tâm Thuật:</strong> Hồi chiêu 5 lượt — bấm để soi quân đối thủ đang chạm/nhắm tới trong 3 giây (đối thủ cũng nhận được cảnh báo nên có thể giăng bẫy tâm lý!).</li>
-              <li><strong>⚡ Tuyệt Kỹ Tu Tiên:</strong> Hiệu ứng chữ thư pháp, rung màn hình và âm thanh khi ăn quân lớn, chiếu tướng, bo sập và chiếu bí.</li>
+              <li><strong>⏳ Bàn cờ Chạy Bo 5 vòng:</strong> Thu hẹp lần lượt theo màu: <strong>🔴 Đỏ</strong> (nước 10: giữa cột A &amp; I) → <strong>🔵 Xanh dương</strong> (nước 18: toàn bộ cột A &amp; I) → <strong>🩷 Hồng</strong> (nước 26: 2 đầu cột B &amp; H) → <strong>🟢 Xanh lục</strong> (nước 34: toàn bộ cột B &amp; H) → <strong>⚫ Đen</strong> (nước 42: hàng đáy 1 &amp; 10). Mỗi vòng cảnh báo trước 2 nước; quân kẹt trong bo sẽ bị sét đánh tan!</li>
+              <li><strong>🛡️ Sĩ Đỏ nâng cấp:</strong> Trong Bản đồ Tử Chiến, Sĩ (仕) được đi thêm <strong>ngang 1 ô</strong> trong Cung 3×3.</li>
+              <li><strong>😂 Meme Chiếu Tướng:</strong> Quân đang chiếu tướng sẽ bật bong bóng meme khịa ngay trên đầu!</li>
+              <li><strong>👁️ Đọc Tâm Thuật:</strong> Hồi chiêu 5 lượt — bấm để soi quân đối thủ đang chạm trong 3 giây (dùng được cả ở chế độ Full màn hình).</li>
+              <li><strong>⚡ Hiệu ứng Tiên Nghịch:</strong> Kiếm khí, trận pháp xoay, sét đánh và chữ thư pháp khi ăn quân &amp; chiếu bí.</li>
             </ul>
           </li>
         </ul>
