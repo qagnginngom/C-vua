@@ -1,5 +1,5 @@
 // Đông Tây Đối Quyết: Cờ Vua vs Cờ Tướng (9x10)
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '3.0.0';
 // Dán link raw tới file version.json của bạn (ví dụ trên GitHub/Gist) để bản tải offline tự kiểm tra khi có mạng:
 const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/qagnginngom/C-vua/refs/heads/main/version.json';
 
@@ -36,7 +36,10 @@ let history = [];
 let captured = { chess: [], xiangqi: [] };
 let lastMove = null;
 let gameOver = false;
-let gameMode = 'pvp'; // 'pvp' | 'ai' | 'online'
+let gameResult = null; // null | 'chess' | 'xiangqi' | 'draw'
+let halfMoveClock = 0;
+let positionCounts = new Map();
+let gameMode = 'pvp'; // 'pvp' | 'ai' | 'aivai' | 'online'
 let pendingPromo = null;
 
 // Online (PeerJS) state
@@ -49,6 +52,17 @@ let onlineConnected = false;
 let myPref = null;
 let oppPref = null;
 let sidesAgreed = false;
+let onlineMap = 'classic'; // 'classic' | 'deathmatch'
+
+// Deathmatch (Bản đồ Tử Chiến Online) & FX state
+let soundEnabled = true;
+let audioCtx = null;
+let fxTimer = null;
+let oppHoverCell = null;
+let oppIsSelecting = false;
+let mindReadCooldown = 0;
+let mindRevealedCell = null;
+let mindRevealTimer = null;
 
 // DOM elements
 const boardEl = document.getElementById('board');
@@ -68,6 +82,7 @@ const btnUndo = document.getElementById('btn-undo');
 const btnReset = document.getElementById('btn-reset');
 const btnPvP = document.getElementById('btn-mode-pvp');
 const btnAI = document.getElementById('btn-mode-ai');
+const btnAivai = document.getElementById('btn-mode-aivai');
 const btnOnline = document.getElementById('btn-mode-online');
 const onlineBarEl = document.getElementById('online-bar');
 const btnCreateRoom = document.getElementById('btn-create-room');
@@ -84,6 +99,17 @@ const btnPickXiangqi = document.getElementById('btn-pick-xiangqi');
 const btnPickRandom = document.getElementById('btn-pick-random');
 const btnRenegotiate = document.getElementById('btn-renegotiate');
 const btnRules = document.getElementById('btn-rules');
+const btnSound = document.getElementById('btn-sound');
+const btnMapClassic = document.getElementById('btn-map-classic');
+const btnMapDeathmatch = document.getElementById('btn-map-deathmatch');
+const deathmatchBarEl = document.getElementById('deathmatch-bar');
+const stormStatusEl = document.getElementById('storm-status');
+const oppMindHintEl = document.getElementById('opp-mind-hint');
+const btnMindRead = document.getElementById('btn-mind-read');
+const boardFrameEl = document.getElementById('board-frame');
+const fxOverlayEl = document.getElementById('fx-overlay');
+const fxTitleEl = document.getElementById('fx-title');
+const fxSubEl = document.getElementById('fx-sub');
 const btnCloseRules = document.getElementById('btn-close-rules');
 const rulesModal = document.getElementById('rules-modal');
 const promoModal = document.getElementById('promo-modal');
@@ -104,7 +130,7 @@ function createInitialBoard() {
   });
 
   // Phe Cờ Vua (Bottom: rows 8..9) - 16 quân (9 hàng sau + 7 Tốt)
-  const cBack = ['R', 'N', 'B', 'Q', 'K', 'G', 'B', 'N', 'R'];
+  const cBack = ['R', 'N', 'Q', 'B', 'K', 'G', 'B', 'N', 'R'];
   cBack.forEach((type, col) => {
     b[9][col] = { type, side: SIDE_CHESS };
   });
@@ -113,6 +139,14 @@ function createInitialBoard() {
   });
 
   return b;
+}
+
+function boardKey(b, side) {
+  let s = side === SIDE_CHESS ? 'W:' : 'R:';
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) s += b[r][c] ? b[r][c].type : '.';
+  }
+  return s;
 }
 
 function initGame() {
@@ -124,12 +158,195 @@ function initGame() {
   captured = { chess: [], xiangqi: [] };
   lastMove = null;
   gameOver = false;
+  gameResult = null;
+  halfMoveClock = 0;
+  positionCounts = new Map([[boardKey(board, turn), 1]]);
   pendingPromo = null;
+  oppHoverCell = null;
+  oppIsSelecting = false;
+  mindReadCooldown = 0;
+  mindRevealedCell = null;
+  if (mindRevealTimer) { clearTimeout(mindRevealTimer); mindRevealTimer = null; }
   promoModal.classList.add('hidden');
   aiRequestId++;
   aiThinking = false;
   render();
-  scheduleAI(500);
+  if (gameMode === 'ai') scheduleAI(500);
+  else if (gameMode === 'aivai' && aivaiRunning) scheduleAI(aivaiDelay());
+}
+
+// --- Âm thanh Web Audio & Hiệu ứng Tuyệt Kỹ Tu Tiên ---
+function playSfx(kind) {
+  if (!soundEnabled) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+
+    const tone = (freq, dur, type = 'sine', vol = 0.14, delay = 0, endFreq = null) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + delay + dur);
+      gain.gain.setValueAtTime(vol, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur);
+    };
+
+    if (kind === 'move') tone(260, 0.06, 'triangle', 0.12, 0, 140);
+    else if (kind === 'capture') tone(190, 0.11, 'sawtooth', 0.14, 0, 75);
+    else if (kind === 'heavy') {
+      tone(140, 0.22, 'sawtooth', 0.18, 0, 55);
+      tone(440, 0.18, 'triangle', 0.12, 0.04, 220);
+    } else if (kind === 'check') {
+      tone(740, 0.14, 'sine', 0.14, 0);
+      tone(980, 0.2, 'sine', 0.14, 0.09);
+    } else if (kind === 'storm') {
+      tone(110, 0.35, 'sawtooth', 0.2, 0, 42);
+      tone(82, 0.42, 'square', 0.12, 0.06, 35);
+    } else if (kind === 'mind') {
+      tone(660, 0.16, 'sine', 0.12, 0, 1100);
+      tone(880, 0.22, 'triangle', 0.1, 0.08, 1320);
+    } else if (kind === 'win') {
+      tone(523, 0.16, 'triangle', 0.15, 0);
+      tone(659, 0.16, 'triangle', 0.15, 0.14);
+      tone(784, 0.32, 'triangle', 0.18, 0.28);
+    }
+  } catch (e) { /* ignore audio errors */ }
+}
+
+function triggerFX(title, sub = '', shake = false) {
+  if (!isDeathmatchActive() || !fxOverlayEl) return;
+  fxTitleEl.textContent = title;
+  fxSubEl.textContent = sub;
+  fxOverlayEl.classList.remove('hidden');
+  // Restart CSS animation
+  fxOverlayEl.style.animation = 'none';
+  void fxOverlayEl.offsetWidth;
+  fxOverlayEl.style.animation = '';
+  if (shake && boardFrameEl) {
+    boardFrameEl.classList.remove('shake');
+    void boardFrameEl.offsetWidth;
+    boardFrameEl.classList.add('shake');
+  }
+  if (fxTimer) clearTimeout(fxTimer);
+  fxTimer = setTimeout(() => {
+    fxOverlayEl.classList.add('hidden');
+    if (boardFrameEl) boardFrameEl.classList.remove('shake');
+  }, 1250);
+}
+
+// --- Bản đồ Tử Chiến (Chỉ hoạt động ở Solo Online) ---
+function isDeathmatchActive() {
+  return gameMode === 'online' && onlineMap === 'deathmatch';
+}
+
+function isCellStormLocked(r, c, plies = history.length) {
+  if (!isDeathmatchActive()) return false;
+  if (plies >= 14 && (c === 0 || c === 8)) return true;
+  if (plies >= 26 && (c === 1 || c === 7)) return true;
+  if (plies >= 38 && (r === 0 || r === 9)) return true;
+  return false;
+}
+
+function isCellStormWarn(r, c, plies = history.length) {
+  if (!isDeathmatchActive()) return false;
+  if (plies >= 12 && plies < 14 && (c === 0 || c === 8)) return true;
+  if (plies >= 24 && plies < 26 && (c === 1 || c === 7)) return true;
+  if (plies >= 36 && plies < 38 && (r === 0 || r === 9)) return true;
+  return false;
+}
+
+function applyStormCollapse() {
+  if (!isDeathmatchActive()) return false;
+  const plies = history.length;
+  if (plies !== 14 && plies !== 26 && plies !== 38) return false;
+
+  const struck = [];
+  let kingDead = false;
+  let genDead = false;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (isCellStormLocked(r, c, plies) && board[r][c]) {
+        const p = board[r][c];
+        struck.push(PIECE_META[p.type].symbol);
+        if (p.type === 'K') kingDead = true;
+        if (p.type === 'k') genDead = true;
+        captured[p.side].push(p.type);
+        board[r][c] = null;
+      }
+    }
+  }
+
+  playSfx('storm');
+  const stageName = plies === 14 ? 'Bo 1: Khóa cột A & I' : plies === 26 ? 'Bo 2: Khóa cột B & H' : 'Bo 3: Khóa hàng 1 & 10';
+  const sub = struck.length ? `${stageName} — Sét đánh tan: ${struck.join(' ')}` : `${stageName} đã đóng băng!`;
+  triggerFX('⚡ THIÊN KIẾP GIÁNG LÂM!', sub, true);
+
+  if (kingDead || genDead) {
+    gameOver = true;
+    gameResult = kingDead && genDead ? 'draw' : kingDead ? SIDE_XIANGQI : SIDE_CHESS;
+    recordScore(gameResult);
+    playSfx('win');
+    return true;
+  }
+  return false;
+}
+
+function updateDeathmatchHUD() {
+  const show = isDeathmatchActive() && onlineConnected;
+  deathmatchBarEl.classList.toggle('hidden', !show);
+  if (!show) return;
+
+  const plies = history.length;
+  if (plies < 12) {
+    stormStatusEl.textContent = `⚡ Lôi Kiếp Bo 1: còn ${14 - plies} nước (khóa cột A & I)`;
+  } else if (plies < 14) {
+    stormStatusEl.textContent = `🚨 CẢNH BÁO BO 1: còn ${14 - plies} nước! Chạy khỏi cột A & I ngay!`;
+  } else if (plies < 24) {
+    stormStatusEl.textContent = `⚡ Lôi Kiếp Bo 2: còn ${26 - plies} nước (khóa cột B & H)`;
+  } else if (plies < 26) {
+    stormStatusEl.textContent = `🚨 CẢNH BÁO BO 2: còn ${26 - plies} nước! Chạy khỏi cột B & H ngay!`;
+  } else if (plies < 36) {
+    stormStatusEl.textContent = `⚡ Lôi Kiếp Bo 3: còn ${38 - plies} nước (khóa hàng đáy 1 & 10)`;
+  } else if (plies < 38) {
+    stormStatusEl.textContent = `🚨 CẢNH BÁO BO 3: còn ${38 - plies} nước! Vua & Tướng rời hàng đáy!`;
+  } else {
+    stormStatusEl.textContent = '🔥 BO CUỐI ĐÃ KHÉP — TỬ CHIẾN TRUNG TÂM!';
+  }
+
+  oppMindHintEl.textContent = oppIsSelecting
+    ? '👁️ Đối thủ đang chạm vào 1 quân...'
+    : oppHoverCell
+      ? '👁️ Đối thủ vừa quan sát bàn cờ'
+      : '👁️ Chờ đối thủ chạm quân...';
+
+  if (!sidesAgreed || gameOver) {
+    btnMindRead.disabled = true;
+    btnMindRead.textContent = '👁️ Đọc Tâm Thuật';
+  } else if (mindReadCooldown > 0) {
+    btnMindRead.disabled = true;
+    btnMindRead.textContent = `👁️ Hồi chiêu (${mindReadCooldown} lượt)`;
+  } else {
+    btnMindRead.disabled = !oppHoverCell;
+    btnMindRead.textContent = oppHoverCell ? '👁️ Đọc Tâm Thuật (Sẵn sàng)' : '👁️ Đọc Tâm Thuật (Chờ địch)';
+  }
+}
+
+function updateMapCardsUI() {
+  btnMapClassic.classList.toggle('active', onlineMap === 'classic');
+  btnMapDeathmatch.classList.toggle('active', onlineMap === 'deathmatch');
+  btnMapDeathmatch.classList.toggle('deathmatch', onlineMap === 'deathmatch');
+  // Khách không tự đổi bản đồ của chủ phòng khi đã kết nối
+  const lockForGuest = onlineConnected && !isHost;
+  btnMapClassic.disabled = lockForGuest;
+  btnMapDeathmatch.disabled = lockForGuest;
 }
 
 function inBounds(r, c) {
@@ -148,7 +365,7 @@ function getPseudoMoves(b, r, c) {
   const { type, side } = piece;
 
   const addIfValid = (nr, nc, canCapture = true, mustCapture = false) => {
-    if (!inBounds(nr, nc)) return false;
+    if (!inBounds(nr, nc) || isCellStormLocked(nr, nc)) return false;
     const target = b[nr][nc];
     if (!target) {
       if (!mustCapture) moves.push({ r: nr, c: nc });
@@ -165,7 +382,7 @@ function getPseudoMoves(b, r, c) {
       for (let step = 1; step <= maxSteps; step++) {
         const nr = r + dr * step;
         const nc = c + dc * step;
-        if (!inBounds(nr, nc)) break;
+        if (!inBounds(nr, nc) || isCellStormLocked(nr, nc)) break;
         const target = b[nr][nc];
         if (!target) {
           moves.push({ r: nr, c: nc });
@@ -204,9 +421,9 @@ function getPseudoMoves(b, r, c) {
     }
     case 'P': {
       // Moves up (r - 1)
-      if (inBounds(r - 1, c) && !b[r - 1][c]) {
+      if (inBounds(r - 1, c) && !isCellStormLocked(r - 1, c) && !b[r - 1][c]) {
         moves.push({ r: r - 1, c });
-        if (r === 8 && !b[r - 2][c]) {
+        if (r === 8 && !isCellStormLocked(r - 2, c) && !b[r - 2][c]) {
           moves.push({ r: r - 2, c });
         }
       }
@@ -260,7 +477,7 @@ function getPseudoMoves(b, r, c) {
         for (let step = 1; step < 10; step++) {
           const nr = r + dr * step;
           const nc = c + dc * step;
-          if (!inBounds(nr, nc)) break;
+          if (!inBounds(nr, nc) || isCellStormLocked(nr, nc)) break;
           const target = b[nr][nc];
           if (!jumped) {
             if (!target) {
@@ -392,6 +609,11 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
 
   if (target) {
     captured[target.side].push(target.type);
+    halfMoveClock = 0;
+  } else if (moving.type === 'P' || moving.type === 'p') {
+    halfMoveClock = 0;
+  } else {
+    halfMoveClock++;
   }
 
   board[toR][toC] = { ...moving };
@@ -403,7 +625,7 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
   const needsXiangqiPromo = moving.type === 'p' && toR === ROWS - 1;
 
   if ((needsChessPromo || needsXiangqiPromo) && !promoChoice) {
-    if (gameMode === 'ai' && moving.side === aiSide) {
+    if ((gameMode === 'ai' && moving.side === aiSide) || gameMode === 'aivai') {
       board[toR][toC].type = moving.side === SIDE_CHESS ? 'R' : 'c';
     } else {
       pendingPromo = { fromR, fromC, r: toR, c: toC, side: moving.side };
@@ -419,6 +641,31 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
     conn.send({ type: 'move', fromR, fromC, toR, toC, promoChoice });
   }
 
+  // Giảm hồi chiêu Đọc Tâm Thuật sau mỗi lượt đi của chính mình
+  if (isDeathmatchActive() && moving.side === mySide && mindReadCooldown > 0) {
+    mindReadCooldown--;
+  }
+  if (moving.side !== mySide) {
+    oppIsSelecting = false;
+  }
+
+  // Âm thanh & Tuyệt Kỹ Tu Tiên khi ăn quân lớn
+  const heavyTypes = ['Q', 'R', 'r', 'c'];
+  if (target && heavyTypes.includes(target.type)) {
+    playSfx('heavy');
+    const fxTitles = {
+      Q: '🔥 TRẢM HẬU PHÁ TRẬN!',
+      R: '⚡ ĐOẠN XA NHẤT KÍCH!',
+      r: '⚡ ĐOẠN XA NHẤT KÍCH!',
+      c: '☄️ PHÁ PHÁO KINH THIÊN!',
+    };
+    triggerFX(fxTitles[target.type] || '⚡ ĐẠI SÁT!', `${PIECE_META[moving.type].symbol} hạ gục ${PIECE_META[target.type].name}!`, true);
+  } else if (target) {
+    playSfx('capture');
+  } else {
+    playSfx('move');
+  }
+
   finishTurn();
 }
 
@@ -427,15 +674,49 @@ function finishTurn() {
   validMoves = [];
   turn = turn === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS;
 
+  // Kiểm tra Lôi Kiếp thu hẹp vòng Bo (chỉ trong Bản đồ Tử Chiến)
+  const stormEndedGame = applyStormCollapse();
+  if (stormEndedGame) {
+    render();
+    return;
+  }
+
+  const key = boardKey(board, turn);
+  const count = (positionCounts.get(key) || 0) + 1;
+  positionCounts.set(key, count);
+
   const oppMoves = getAllLegalMovesForSide(board, turn);
   if (oppMoves.length === 0) {
     gameOver = true;
+    gameResult = turn === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS;
+    recordScore(gameResult);
+    playSfx('win');
+    triggerFX('👑 ĐẠP THIÊN NHẤT KÍCH!', `CHIẾU BÍ — ${gameResult === SIDE_XIANGQI ? 'Phe Cờ Tướng' : 'Phe Cờ Vua'} toàn thắng!`, true);
+  } else if (count >= 3 || halfMoveClock >= 120) {
+    gameOver = true;
+    gameResult = 'draw';
+    recordScore('draw');
+  } else if (isInCheck(board, turn)) {
+    playSfx('check');
+    triggerFX('⚔️ KIẾM KHÍ BỨC NHÂN!', `${turn === SIDE_CHESS ? 'Vua Trắng' : 'Tướng Đỏ'} đang bị CHIẾU!`, false);
   }
 
   render();
 
-  if (!gameOver && gameMode === 'ai' && turn === aiSide) {
+  if (gameOver) {
+    if (gameMode === 'aivai' && aivaiRunning && chkAivaiAuto.checked) {
+      const reqId = aiRequestId;
+      setTimeout(() => {
+        if (reqId === aiRequestId && gameMode === 'aivai' && aivaiRunning) initGame();
+      }, 1500);
+    }
+    return;
+  }
+
+  if (gameMode === 'ai' && turn === aiSide) {
     scheduleAI(250);
+  } else if (gameMode === 'aivai' && aivaiRunning) {
+    scheduleAI(aivaiDelay());
   }
 }
 
@@ -461,26 +742,50 @@ function showPromoModal(side) {
   promoModal.classList.remove('hidden');
 }
 
-// ===================== AI: Engine nội bộ + Gemini cố vấn =====================
-// Elo chỉ là mức ước lượng để so sánh giữa các cấp, không phải Elo chính thức.
+// ===================== AI: 21 Cảnh Giới (Bước 1 → Bước 4) + Gemini cố vấn =====================
+const DEFAULT_GEMINI_KEY = 'AQ.Ab8RN6IYZ5emrfp46uDbLJ6YwY_DbGun5LBVNfDQuPZKRj6xUw';
+
 const AI_LEVELS = [
-  { name: '1. Tập sự', ref: 'Mới biết luật, hay đi bừa', depth: 1, time: 150, noise: 220, blunder: 0.3, margin: 600 },
-  { name: '2. Người mới', ref: '~800 Elo, thường bỏ sót quân', depth: 2, time: 250, noise: 140, blunder: 0.12, margin: 400 },
-  { name: '3. Nghiệp dư', ref: '~1200 Elo, thấy đòn 1–2 nước', depth: 3, time: 400, noise: 70, blunder: 0.04, margin: 250 },
-  { name: '4. Câu lạc bộ', ref: '~1600 Elo, ít khi mất quân không', depth: 4, time: 800, noise: 30, blunder: 0, margin: 120 },
-  { name: '5. Chuyên gia', ref: '~1900 Elo, tính sâu ~6 nước', depth: 6, time: 1500, noise: 10, blunder: 0, margin: 40 },
-  { name: '6. Kiện tướng', ref: '~2200 Elo, tính 3 giây/nước', depth: 9, time: 3000, noise: 0, blunder: 0, margin: 30 },
-  { name: '7. Đại kiện tướng', ref: '~2400+ Elo, tính 5 giây/nước', depth: 14, time: 5000, noise: 0, blunder: 0, margin: 25 },
-  { name: '8. Kỳ Vương', ref: 'Mạnh nhất máy bạn chạy được, 9 giây/nước', depth: 30, time: 9000, noise: 0, blunder: 0, margin: 20 },
+  // Bước 1: Tân thủ → Nghiệp dư → Phong trào
+  { step: 'Bước 1', name: 'Ngưng Khí', ref: 'Tân thủ mới tập chơi, hay bỏ quân', depth: 1, time: 120, noise: 260, blunder: 0.35, margin: 600 },
+  { step: 'Bước 1', name: 'Trúc Cơ', ref: 'Mới quen luật, hay sót nước ăn', depth: 1, time: 160, noise: 200, blunder: 0.24, margin: 500 },
+  { step: 'Bước 1', name: 'Kết Đan', ref: 'Bắt đầu biết ăn quân có lợi', depth: 2, time: 200, noise: 160, blunder: 0.16, margin: 420 },
+  { step: 'Bước 1', name: 'Nguyên Anh', ref: 'Nhìn được đòn 1–2 nước', depth: 2, time: 260, noise: 120, blunder: 0.1, margin: 350 },
+  { step: 'Bước 1', name: 'Hoá Thần', ref: 'Nghiệp dư, biết phòng thủ cơ bản', depth: 3, time: 340, noise: 85, blunder: 0.06, margin: 260 },
+  { step: 'Bước 1', name: 'Anh Biến', ref: 'Bắt đầu phối hợp Pháo/Xe/Tượng', depth: 3, time: 450, noise: 60, blunder: 0.03, margin: 200 },
+  { step: 'Bước 1', name: 'Vấn Đỉnh', ref: 'Trình câu lạc bộ, ít sai lầm ngớ ngẩn', depth: 4, time: 600, noise: 40, blunder: 0.01, margin: 150 },
+  { step: 'Bước 1', name: 'Âm Hư', ref: 'Tính sâu 4 nước, tấn công sắc bén', depth: 4, time: 800, noise: 25, blunder: 0, margin: 100 },
+  { step: 'Bước 1', name: 'Dương Thực', ref: 'Đỉnh cao Bước 1, gần như không hở sườn', depth: 5, time: 1000, noise: 15, blunder: 0, margin: 70 },
+
+  // Bước 2: Bán chuyên → Cao thủ
+  { step: 'Bước 2', name: 'Khuy Niết', ref: 'Bán chuyên, tính 5–6 nước cực chắc', depth: 5, time: 1300, noise: 8, blunder: 0, margin: 50 },
+  { step: 'Bước 2', name: 'Tịnh Niết', ref: 'Cao thủ phòng trào, ép trận liên tục', depth: 6, time: 1700, noise: 4, blunder: 0, margin: 40 },
+  { step: 'Bước 2', name: 'Toái Niết', ref: 'Chuẩn Kiện tướng, tính sâu 6–7 nước', depth: 6, time: 2200, noise: 0, blunder: 0, margin: 35 },
+  { step: 'Bước 2', name: 'Thiên Nhân Suy Kiếp', ref: 'Đỉnh cao Bước 2, đòn chiến thuật hiểm hóc', depth: 7, time: 2800, noise: 0, blunder: 0, margin: 30 },
+
+  // Bước 3: Đại kiện tướng → Kỳ vương
+  { step: 'Bước 3', name: 'Không Niết', ref: 'Đại kiện tướng, tính sâu 7–8 nước', depth: 8, time: 3400, noise: 0, blunder: 0, margin: 28 },
+  { step: 'Bước 3', name: 'Không Linh', ref: 'Nhìn thấu bẫy đổi quân từ xa', depth: 9, time: 4000, noise: 0, blunder: 0, margin: 26 },
+  { step: 'Bước 3', name: 'Không Huyền', ref: 'Kiểm soát trung tâm và tàn cuộc cực mạnh', depth: 10, time: 4600, noise: 0, blunder: 0, margin: 24 },
+  { step: 'Bước 3', name: 'Huyền Kiếp', ref: 'Áp lực toàn bàn, ít kẽ hở', depth: 12, time: 5400, noise: 0, blunder: 0, margin: 22 },
+  { step: 'Bước 3', name: 'Không Kiếp', ref: 'Tư duy sâu ~10+ nước, phản công sắc lẹm', depth: 14, time: 6200, noise: 0, blunder: 0, margin: 20 },
+  { step: 'Bước 3', name: 'Ngưng tụ Đại Thiên Tôn chi dương', ref: 'Cận đỉnh cao, nghĩ 7.2 giây/nước', depth: 16, time: 7200, noise: 0, blunder: 0, margin: 18 },
+  { step: 'Bước 3', name: 'Đạp Thiên Cửu Kiều', ref: 'Siêu cao thủ, nghĩ 8.5 giây/nước', depth: 20, time: 8500, noise: 0, blunder: 0, margin: 16 },
+
+  // Bước 4: Tối thượng
+  { step: 'Bước 4', name: 'Đạp Thiên Cảnh', ref: 'Cảnh giới tối thượng — tối đa sức mạnh engine + Gemini', depth: 30, time: 10000, noise: 0, blunder: 0, margin: 15 },
 ];
-const GEMINI_MIN_LEVEL = 4; // index 4 = cấp 5
+const GEMINI_MIN_LEVEL = 13; // Từ Bước 3 (Không Niết) trở lên
 
 const TYPE_CODE = { K: 1, Q: 2, R: 3, B: 4, N: 5, G: 6, P: 7, k: 9, a: 10, e: 11, h: 12, r: 13, c: 14, p: 15 };
 const CODE_TYPE = {};
 for (const [t, code] of Object.entries(TYPE_CODE)) CODE_TYPE[code] = t;
 
 let aiSide = SIDE_XIANGQI;
-let aiLevelIdx = 2;
+let aiLevelIdx = 6; // Vấn Đỉnh mặc định
+let aiRedLevelIdx = 12; // Thiên Nhân Suy Kiếp
+let aiWhiteLevelIdx = 12;
+let aivaiRunning = false;
 let aiThinking = false;
 let aiRequestId = 0;
 let geminiEnabled = false;
@@ -488,10 +793,18 @@ let geminiKey = '';
 let geminiModel = 'gemini-2.5-flash';
 let geminiTokens = 0;
 const geminiCache = new Map();
+let scoreboard = { xiangqi: 0, chess: 0, draw: 0 };
 
 const aiBarEl = document.getElementById('ai-bar');
+const aiSingleRowEl = document.getElementById('ai-single-row');
+const aiVsAiRowEl = document.getElementById('ai-vs-ai-row');
 const selAiLevel = document.getElementById('sel-ai-level');
 const selAiSide = document.getElementById('sel-ai-side');
+const selAiRed = document.getElementById('sel-ai-red');
+const selAiWhite = document.getElementById('sel-ai-white');
+const selAiSpeed = document.getElementById('sel-ai-speed');
+const btnAivaiToggle = document.getElementById('btn-aivai-toggle');
+const chkAivaiAuto = document.getElementById('chk-aivai-auto');
 const aiLevelDescEl = document.getElementById('ai-level-desc');
 const chkGemini = document.getElementById('chk-gemini');
 const inputGeminiKey = document.getElementById('input-gemini-key');
@@ -501,6 +814,10 @@ const btnClearGemini = document.getElementById('btn-clear-gemini');
 const geminiStatusEl = document.getElementById('gemini-status');
 const aiCommentCardEl = document.getElementById('ai-comment-card');
 const aiCommentEl = document.getElementById('ai-comment');
+const winsXiangqiEl = document.getElementById('wins-xiangqi');
+const winsDrawEl = document.getElementById('wins-draw');
+const winsChessEl = document.getElementById('wins-chess');
+const btnResetScore = document.getElementById('btn-reset-score');
 
 function lsGet(key, fallback) {
   try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; }
@@ -512,22 +829,62 @@ function lsRemove(key) {
   try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
 }
 
+function populateLevelSelect(selectEl) {
+  selectEl.innerHTML = '';
+  const groups = new Map();
+  AI_LEVELS.forEach((lv, i) => {
+    let g = groups.get(lv.step);
+    if (!g) {
+      g = document.createElement('optgroup');
+      g.label = lv.step;
+      groups.set(lv.step, g);
+      selectEl.appendChild(g);
+    }
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = `${i + 1}. ${lv.name}`;
+    g.appendChild(opt);
+  });
+}
+
+function renderScoreboard() {
+  winsXiangqiEl.textContent = String(scoreboard.xiangqi);
+  winsDrawEl.textContent = String(scoreboard.draw);
+  winsChessEl.textContent = String(scoreboard.chess);
+}
+
+function recordScore(winner) {
+  if (winner === SIDE_XIANGQI) scoreboard.xiangqi++;
+  else if (winner === SIDE_CHESS) scoreboard.chess++;
+  else scoreboard.draw++;
+  lsSet('dtdq_scoreboard', JSON.stringify(scoreboard));
+  renderScoreboard();
+}
+
 function loadAISettings() {
-  aiLevelIdx = Math.min(AI_LEVELS.length - 1, Math.max(0, parseInt(lsGet('dtdq_ai_level', '2'), 10) || 0));
+  aiLevelIdx = Math.min(AI_LEVELS.length - 1, Math.max(0, parseInt(lsGet('dtdq_ai_level', '6'), 10) || 0));
+  aiRedLevelIdx = Math.min(AI_LEVELS.length - 1, Math.max(0, parseInt(lsGet('dtdq_ai_red', '12'), 10) || 0));
+  aiWhiteLevelIdx = Math.min(AI_LEVELS.length - 1, Math.max(0, parseInt(lsGet('dtdq_ai_white', '12'), 10) || 0));
   aiSide = lsGet('dtdq_ai_side', SIDE_XIANGQI) === SIDE_CHESS ? SIDE_CHESS : SIDE_XIANGQI;
-  geminiKey = lsGet('dtdq_gemini_key', '');
+  const savedKey = lsGet('dtdq_gemini_key', null);
+  geminiKey = savedKey === null ? DEFAULT_GEMINI_KEY : savedKey;
   geminiModel = lsGet('dtdq_gemini_model', 'gemini-2.5-flash');
   geminiEnabled = lsGet('dtdq_gemini_on', '0') === '1';
   geminiTokens = parseInt(lsGet('dtdq_gemini_tokens', '0'), 10) || 0;
 
-  selAiLevel.innerHTML = '';
-  AI_LEVELS.forEach((lv, i) => {
-    const opt = document.createElement('option');
-    opt.value = String(i);
-    opt.textContent = lv.name;
-    selAiLevel.appendChild(opt);
-  });
+  try {
+    const sb = JSON.parse(lsGet('dtdq_scoreboard', 'null'));
+    if (sb && typeof sb.xiangqi === 'number') scoreboard = sb;
+  } catch (e) { /* ignore */ }
+  renderScoreboard();
+
+  populateLevelSelect(selAiLevel);
+  populateLevelSelect(selAiRed);
+  populateLevelSelect(selAiWhite);
+
   selAiLevel.value = String(aiLevelIdx);
+  selAiRed.value = String(aiRedLevelIdx);
+  selAiWhite.value = String(aiWhiteLevelIdx);
   selAiSide.value = aiSide === SIDE_CHESS ? 'xiangqi' : 'chess';
   inputGeminiKey.value = geminiKey;
   inputGeminiModel.value = geminiModel;
@@ -538,18 +895,23 @@ function loadAISettings() {
 
 function updateAILevelDesc() {
   const lv = AI_LEVELS[aiLevelIdx];
-  const geminiNote = aiLevelIdx >= GEMINI_MIN_LEVEL ? ' • Có thể bật Gemini cố vấn' : '';
-  aiLevelDescEl.textContent = `${lv.ref}${geminiNote}`;
+  const geminiNote = aiLevelIdx >= GEMINI_MIN_LEVEL ? ' • Hỗ trợ Gemini cố vấn' : '';
+  aiLevelDescEl.textContent = `[${lv.step}] ${lv.ref}${geminiNote}`;
 }
 
 function updateGeminiStatus(extra = '', state = '') {
   let base;
+  const activeIdx = gameMode === 'aivai' ? Math.max(aiRedLevelIdx, aiWhiteLevelIdx) : aiLevelIdx;
   if (!geminiEnabled) base = 'Gemini: tắt';
   else if (!geminiKey) base = 'Gemini: chưa có key';
-  else if (aiLevelIdx < GEMINI_MIN_LEVEL) base = 'Gemini: chỉ dùng từ cấp 5';
+  else if (activeIdx < GEMINI_MIN_LEVEL) base = 'Gemini: chỉ dùng từ Bước 3';
   else base = 'Gemini: bật';
   geminiStatusEl.textContent = `${base}${extra ? ' • ' + extra : ''} • Tokens đã dùng: ${geminiTokens}`;
   geminiStatusEl.className = `online-status ${state}`.trim();
+}
+
+function aivaiDelay() {
+  return parseInt(selAiSpeed.value, 10) || 450;
 }
 
 function setAIComment(text) {
@@ -756,8 +1118,18 @@ async function askGemini(cands, sideNum) {
   }
 }
 
+function currentAILevelIdx() {
+  if (gameMode === 'aivai') {
+    return turn === SIDE_XIANGQI ? aiRedLevelIdx : aiWhiteLevelIdx;
+  }
+  return aiLevelIdx;
+}
+
 function scheduleAI(delay = 250) {
-  if (gameMode !== 'ai' || gameOver || pendingPromo || turn !== aiSide) return;
+  if (gameOver || pendingPromo) return;
+  if (gameMode === 'ai' && turn !== aiSide) return;
+  if (gameMode === 'aivai' && !aivaiRunning) return;
+  if (gameMode !== 'ai' && gameMode !== 'aivai') return;
   const reqId = ++aiRequestId;
   aiThinking = true;
   render();
@@ -767,12 +1139,24 @@ function scheduleAI(delay = 250) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function runAIMove(reqId) {
-  if (reqId !== aiRequestId || gameMode !== 'ai' || gameOver || turn !== aiSide) return;
-  const level = AI_LEVELS[aiLevelIdx];
-  const sideNum = aiSide === SIDE_CHESS ? 0 : 1;
-  const useGemini = geminiEnabled && !!geminiKey && aiLevelIdx >= GEMINI_MIN_LEVEL;
+  if (reqId !== aiRequestId || gameOver) return;
+  if (gameMode === 'ai' && turn !== aiSide) return;
+  if (gameMode === 'aivai' && !aivaiRunning) return;
+  if (gameMode !== 'ai' && gameMode !== 'aivai') return;
+
+  const movingSide = turn;
+  const lvlIdx = currentAILevelIdx();
+  const level = AI_LEVELS[lvlIdx];
+  const sideNum = movingSide === SIDE_CHESS ? 0 : 1;
+  const useGemini = geminiEnabled && !!geminiKey && lvlIdx >= GEMINI_MIN_LEVEL;
   const needMargin = level.noise || level.blunder || useGemini;
   const t0 = performance.now();
+
+  // Gửi tối đa 16 thế cờ gần nhất để engine tránh lặp nước
+  const recentHistory = history.slice(-16).map((h) => ({
+    codes: boardToCodes(h.board),
+    side: h.turn === SIDE_CHESS ? 0 : 1,
+  }));
 
   const result = await runEngine({
     board: boardToCodes(board),
@@ -780,6 +1164,7 @@ async function runAIMove(reqId) {
     maxDepth: level.depth,
     timeMs: level.time,
     margin: needMargin ? level.margin : 0,
+    history: recentHistory,
   });
   if (reqId !== aiRequestId) return;
   if (!result || !result.moves.length) {
@@ -789,27 +1174,32 @@ async function runAIMove(reqId) {
   }
 
   let chosen = pickMoveForLevel(result.moves, level);
-  let comment = `Engine: độ sâu ${result.depth}, ${result.nodes.toLocaleString('vi-VN')} thế cờ, đánh giá ${fmtScore(result.moves[0].s)}`;
+  let comment = `[${level.name}] độ sâu ${result.depth}, ${result.nodes.toLocaleString('vi-VN')} thế cờ, đánh giá ${fmtScore(result.moves[0].s)}`;
 
   if (useGemini) {
     const best = result.moves[0].s;
     const cands = result.moves.filter((m) => m.s !== null && Math.abs(best) < 99000 && m.s >= best - level.margin).slice(0, 3);
-    // Chỉ gọi Gemini khi thật sự có nhiều nước ngang nhau → tiết kiệm token
     if (cands.length >= 2) {
       const g = await askGemini(cands, sideNum);
       if (reqId !== aiRequestId) return;
       if (g) {
         chosen = cands[g.i];
-        if (g.c) comment = `Gemini: ${g.c}`;
+        if (g.c) comment = `[${level.name} + Gemini] ${g.c}`;
       }
     } else {
       updateGeminiStatus('nước rõ ràng, không cần hỏi (0 token)');
     }
   }
 
+  const minWait = gameMode === 'aivai' ? aivaiDelay() : 280;
   const elapsed = performance.now() - t0;
-  if (elapsed < 300) await sleep(300 - elapsed);
-  if (reqId !== aiRequestId || turn !== aiSide) return;
+  if (elapsed < minWait) await sleep(minWait - elapsed);
+  if (reqId !== aiRequestId || turn !== movingSide) return;
+  if (gameMode === 'aivai' && !aivaiRunning) {
+    aiThinking = false;
+    render();
+    return;
+  }
 
   aiThinking = false;
   setAIComment(`${moveLabel(chosen)} — ${comment}`);
@@ -819,6 +1209,7 @@ async function runAIMove(reqId) {
 
 function onCellClick(r, c) {
   if (gameOver || pendingPromo) return;
+  if (gameMode === 'aivai') return;
   if (gameMode === 'ai' && (turn === aiSide || aiThinking)) return;
   if (gameMode === 'online') {
     if (!onlineConnected || !sidesAgreed || turn !== mySide) return;
@@ -836,14 +1227,23 @@ function onCellClick(r, c) {
     if (selected && selected.r === r && selected.c === c) {
       selected = null;
       validMoves = [];
+      if (isDeathmatchActive() && conn && conn.open) {
+        conn.send({ type: 'hover_select', r: null, c: null });
+      }
     } else {
       selected = { r, c };
       validMoves = getLegalMoves(board, r, c);
+      if (isDeathmatchActive() && conn && conn.open) {
+        conn.send({ type: 'hover_select', r, c });
+      }
     }
     render();
   } else {
     selected = null;
     validMoves = [];
+    if (isDeathmatchActive() && conn && conn.open) {
+      conn.send({ type: 'hover_select', r: null, c: null });
+    }
     render();
   }
 }
@@ -885,6 +1285,11 @@ function render() {
       cell.className = `cell ${isLight ? 'light' : 'dark'}`;
 
       if (inPalace(r, c)) cell.classList.add('palace');
+      if (isCellStormLocked(r, c)) cell.classList.add('storm-locked');
+      else if (isCellStormWarn(r, c)) cell.classList.add('storm-warn');
+      if (mindRevealedCell && mindRevealedCell.r === r && mindRevealedCell.c === c) {
+        cell.classList.add('mind-revealed');
+      }
       if (!isFlipped) {
         if (r === 4) cell.classList.add('river-top');
         if (r === 5) cell.classList.add('river-bottom');
@@ -947,8 +1352,13 @@ function render() {
     const sideName = turn === SIDE_CHESS ? 'Phe Cờ Vua (Trắng)' : 'Phe Cờ Tướng (Đỏ)';
     if (gameMode === 'ai') {
       turnTextEl.textContent = turn === aiSide
-        ? `${sideName} — Máy (${AI_LEVELS[aiLevelIdx].name}) đang nghĩ...`
+        ? `${sideName} — ${AI_LEVELS[aiLevelIdx].name} đang nghĩ...`
         : `${sideName} — Lượt bạn!`;
+    } else if (gameMode === 'aivai') {
+      const lvName = AI_LEVELS[currentAILevelIdx()].name;
+      turnTextEl.textContent = aivaiRunning
+        ? `${sideName} — ${lvName} đang đánh...`
+        : `${sideName} — Đang tạm dừng`;
     } else {
       turnTextEl.textContent = sideName;
     }
@@ -956,9 +1366,14 @@ function render() {
 
   // Status banner
   if (gameOver) {
-    const winner = turn === SIDE_CHESS ? 'Phe Cờ Tướng (Đỏ)' : 'Phe Cờ Vua (Trắng)';
-    statusBannerEl.textContent = `🏆 CHIẾU BÍ! ${winner} chiến thắng!`;
-    statusBannerEl.className = 'card status-banner win';
+    if (gameResult === 'draw') {
+      statusBannerEl.textContent = '🤝 HÒA CỜ! (Lặp lại 3 lần hoặc quá 60 nước không ăn quân)';
+      statusBannerEl.className = 'card status-banner win';
+    } else {
+      const winner = turn === SIDE_CHESS ? 'Phe Cờ Tướng (Đỏ)' : 'Phe Cờ Vua (Trắng)';
+      statusBannerEl.textContent = `🏆 CHIẾU BÍ! ${winner} chiến thắng!`;
+      statusBannerEl.className = 'card status-banner win';
+    }
   } else if (inCheckSide) {
     const checkedName = inCheckSide === SIDE_CHESS ? 'Vua Trắng' : 'Tướng Đỏ';
     statusBannerEl.textContent = `⚠️ ${checkedName} đang bị CHIẾU!`;
@@ -988,12 +1403,14 @@ function render() {
   });
   moveHistoryEl.scrollTop = moveHistoryEl.scrollHeight;
 
-  btnUndo.disabled = gameMode === 'online' || history.length === 0 || pendingPromo !== null;
+  btnUndo.disabled = gameMode === 'online' || gameMode === 'aivai' || history.length === 0 || pendingPromo !== null;
+  updateDeathmatchHUD();
+  updateMapCardsUI();
 }
 
 // Event listeners
 btnUndo.addEventListener('click', () => {
-  if (gameMode === 'online' || history.length === 0 || pendingPromo) return;
+  if (gameMode === 'online' || gameMode === 'aivai' || history.length === 0 || pendingPromo) return;
   // In AI mode, undo 2 ply if it's player's turn so player gets their move back
   const steps = gameMode === 'ai' && turn !== aiSide && history.length >= 2 ? 2 : 1;
   let snap;
@@ -1022,15 +1439,22 @@ btnReset.addEventListener('click', () => {
 
 function setMode(mode) {
   gameMode = mode;
+  aivaiRunning = false;
+  btnAivaiToggle.textContent = '▶ Bắt đầu';
   btnPvP.classList.toggle('active', mode === 'pvp');
   btnAI.classList.toggle('active', mode === 'ai');
+  btnAivai.classList.toggle('active', mode === 'aivai');
   btnOnline.classList.toggle('active', mode === 'online');
   onlineBarEl.classList.toggle('hidden', mode !== 'online');
-  aiBarEl.classList.toggle('hidden', mode !== 'ai');
-  aiCommentCardEl.classList.toggle('hidden', mode !== 'ai');
+  const isAnyAI = mode === 'ai' || mode === 'aivai';
+  aiBarEl.classList.toggle('hidden', !isAnyAI);
+  aiCommentCardEl.classList.toggle('hidden', !isAnyAI);
+  aiSingleRowEl.classList.toggle('hidden', mode !== 'ai');
+  aiVsAiRowEl.classList.toggle('hidden', mode !== 'aivai');
   if (mode !== 'online') {
     disconnectOnline();
   }
+  updateGeminiStatus();
   initGame();
 }
 
@@ -1040,6 +1464,40 @@ selAiLevel.addEventListener('change', () => {
   updateAILevelDesc();
   updateGeminiStatus();
   render();
+});
+
+selAiRed.addEventListener('change', () => {
+  aiRedLevelIdx = parseInt(selAiRed.value, 10) || 0;
+  lsSet('dtdq_ai_red', String(aiRedLevelIdx));
+  updateGeminiStatus();
+  render();
+});
+
+selAiWhite.addEventListener('change', () => {
+  aiWhiteLevelIdx = parseInt(selAiWhite.value, 10) || 0;
+  lsSet('dtdq_ai_white', String(aiWhiteLevelIdx));
+  updateGeminiStatus();
+  render();
+});
+
+btnAivaiToggle.addEventListener('click', () => {
+  if (gameMode !== 'aivai') return;
+  aivaiRunning = !aivaiRunning;
+  btnAivaiToggle.textContent = aivaiRunning ? '⏸ Tạm dừng' : '▶ Tiếp tục';
+  if (aivaiRunning) {
+    if (gameOver) initGame();
+    else scheduleAI(150);
+  } else {
+    aiRequestId++;
+    aiThinking = false;
+    render();
+  }
+});
+
+btnResetScore.addEventListener('click', () => {
+  scoreboard = { xiangqi: 0, chess: 0, draw: 0 };
+  lsSet('dtdq_scoreboard', JSON.stringify(scoreboard));
+  renderScoreboard();
 });
 
 selAiSide.addEventListener('change', () => {
@@ -1067,7 +1525,7 @@ btnSaveGemini.addEventListener('click', () => {
 btnClearGemini.addEventListener('click', () => {
   geminiKey = '';
   inputGeminiKey.value = '';
-  lsRemove('dtdq_gemini_key');
+  lsSet('dtdq_gemini_key', '');
   updateGeminiStatus('đã xoá key');
 });
 
@@ -1075,6 +1533,7 @@ loadAISettings();
 
 btnPvP.addEventListener('click', () => setMode('pvp'));
 btnAI.addEventListener('click', () => setMode('ai'));
+btnAivai.addEventListener('click', () => setMode('aivai'));
 btnOnline.addEventListener('click', () => setMode('online'));
 
 // --- Online (PeerJS WebRTC) ---
@@ -1099,6 +1558,8 @@ function disconnectOnline() {
   }
   roomInfoEl.classList.add('hidden');
   negotiationBarEl.classList.add('hidden');
+  deathmatchBarEl.classList.add('hidden');
+  updateMapCardsUI();
   setOnlineStatus('Chưa kết nối phòng nào');
 }
 
@@ -1175,7 +1636,11 @@ function setupConnection(connection) {
   conn = connection;
   conn.on('open', () => {
     onlineConnected = true;
+    if (isHost) {
+      conn.send({ type: 'map_config', map: onlineMap });
+    }
     resetNegotiation();
+    updateMapCardsUI();
   });
 
   conn.on('data', (data) => {
@@ -1191,6 +1656,22 @@ function setupConnection(connection) {
       applyRandomSides(data.hostSide);
     } else if (data.type === 'renegotiate') {
       resetNegotiation();
+    } else if (data.type === 'map_config') {
+      onlineMap = data.map === 'deathmatch' ? 'deathmatch' : 'classic';
+      updateMapCardsUI();
+      updateDeathmatchHUD();
+      render();
+    } else if (data.type === 'hover_select') {
+      if (data.r !== null && data.c !== null) {
+        oppHoverCell = { r: data.r, c: data.c };
+        oppIsSelecting = true;
+      } else {
+        oppIsSelecting = false;
+      }
+      updateDeathmatchHUD();
+    } else if (data.type === 'mind_read_used') {
+      playSfx('mind');
+      triggerFX('👁️ CẢNH BÁO TÂM MA!', 'Đối thủ vừa dùng Đọc Tâm Thuật soi ý đồ của bạn!', false);
     }
   });
 
@@ -1198,6 +1679,8 @@ function setupConnection(connection) {
     onlineConnected = false;
     sidesAgreed = false;
     updateNegotiationUI();
+    updateMapCardsUI();
+    updateDeathmatchHUD();
     setOnlineStatus('Đối thủ đã thoát phòng.', 'error');
     render();
   });
@@ -1206,6 +1689,49 @@ function setupConnection(connection) {
     setOnlineStatus('Lỗi kết nối với đối thủ.', 'error');
   });
 }
+
+function selectOnlineMap(mapType) {
+  if (onlineConnected && !isHost) return;
+  onlineMap = mapType === 'deathmatch' ? 'deathmatch' : 'classic';
+  if (onlineConnected && isHost && conn && conn.open) {
+    conn.send({ type: 'map_config', map: onlineMap });
+  }
+  updateMapCardsUI();
+  updateDeathmatchHUD();
+  render();
+}
+
+btnMapClassic.addEventListener('click', () => selectOnlineMap('classic'));
+btnMapDeathmatch.addEventListener('click', () => selectOnlineMap('deathmatch'));
+
+btnMindRead.addEventListener('click', () => {
+  if (!isDeathmatchActive() || !onlineConnected || !sidesAgreed || gameOver) return;
+  if (mindReadCooldown > 0 || !oppHoverCell) return;
+
+  mindReadCooldown = 5;
+  mindRevealedCell = { ...oppHoverCell };
+  playSfx('mind');
+  const p = board[mindRevealedCell.r][mindRevealedCell.c];
+  const pName = p ? `${PIECE_META[p.type].symbol} ${PIECE_META[p.type].name}` : formatCoord(mindRevealedCell.r, mindRevealedCell.c);
+  triggerFX('👁️ THẤU THỊ TÂM MA!', `Đối thủ vừa chạm vào: ${pName} (${formatCoord(mindRevealedCell.r, mindRevealedCell.c)})`, false);
+
+  if (conn && conn.open) {
+    conn.send({ type: 'mind_read_used' });
+  }
+  render();
+
+  if (mindRevealTimer) clearTimeout(mindRevealTimer);
+  mindRevealTimer = setTimeout(() => {
+    mindRevealedCell = null;
+    mindRevealTimer = null;
+    render();
+  }, 3000);
+});
+
+btnSound.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  btnSound.textContent = soundEnabled ? '🔊' : '🔇';
+});
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

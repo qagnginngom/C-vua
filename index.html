@@ -22,7 +22,7 @@
         <span class="brand-icon">⚔️</span>
         <div>
           <h1>Đông Tây Đối Quyết</h1>
-          <p class="subtitle">Cờ Vua vs Cờ Tướng • Bàn cờ lai 9×10 • <span id="app-version-label">v1.0.0</span></p>
+          <p class="subtitle">Cờ Vua vs Cờ Tướng • Bàn cờ lai 9×10 • <span id="app-version-label">v3.0.0</span></p>
         </div>
       </div>
 
@@ -30,34 +30,65 @@
         <div class="mode-switch" role="group" aria-label="Chế độ chơi">
           <button id="btn-mode-pvp" class="btn btn-chip active">2 Người</button>
           <button id="btn-mode-ai" class="btn btn-chip">Đấu Máy (AI)</button>
+          <button id="btn-mode-aivai" class="btn btn-chip">🤖 AI vs AI</button>
           <button id="btn-mode-online" class="btn btn-chip">🌐 Solo Online</button>
         </div>
         <button id="btn-undo" class="btn btn-secondary" title="Đi lại 1 nước">↩ Hoàn tác</button>
         <button id="btn-reset" class="btn btn-primary">↻ Ván mới</button>
         <button id="btn-rules" class="btn btn-secondary">📖 Luật chơi</button>
+        <button id="btn-sound" class="btn btn-secondary" title="Bật/tắt âm thanh">🔊</button>
         <button id="btn-check-update" class="btn btn-secondary" title="Kiểm tra phiên bản mới">🔄 Cập nhật</button>
       </div>
     </header>
 
     <!-- Online Lobby Bar -->
     <section id="online-bar" class="online-bar hidden">
-      <div class="online-group">
-        <button id="btn-create-room" class="btn btn-primary">＋ Tạo phòng</button>
-        <div id="room-info" class="room-info hidden">
-          <span>Mã phòng:</span>
-          <strong id="room-code-display" class="room-code">------</strong>
-          <button id="btn-copy-room" class="btn btn-secondary btn-sm">📋 Copy mã</button>
+      <div class="online-row">
+        <div class="online-group">
+          <button id="btn-create-room" class="btn btn-primary">＋ Tạo phòng</button>
+          <div id="room-info" class="room-info hidden">
+            <span>Mã phòng:</span>
+            <strong id="room-code-display" class="room-code">------</strong>
+            <button id="btn-copy-room" class="btn btn-secondary btn-sm">📋 Copy mã</button>
+          </div>
+        </div>
+
+        <div class="online-divider">hoặc</div>
+
+        <div class="online-group">
+          <input id="input-room-code" type="text" class="room-input" placeholder="Nhập mã phòng (vd: A1B2C3)" maxlength="12" />
+          <button id="btn-join-room" class="btn btn-secondary">Vào phòng</button>
+        </div>
+
+        <div id="online-status" class="online-status">Chưa kết nối phòng nào</div>
+      </div>
+
+      <!-- Chọn Bản đồ (Chủ phòng chọn trước khi tạo phòng) -->
+      <div class="map-selector-wrap">
+        <div class="map-selector-label">🗺️ Bản đồ phòng Online (Chủ phòng chọn trước khi tạo):</div>
+        <div class="map-cards">
+          <button id="btn-map-classic" class="map-card active" type="button">
+            <div class="map-card-title">🗺️ Bản đồ Thường (Cổ Điển)</div>
+            <div class="map-card-desc">Đấu 9×10 chuẩn mực, thuần chiến thuật — không vòng bo, không đọc tâm thuật.</div>
+          </button>
+          <button id="btn-map-deathmatch" class="map-card" type="button">
+            <div class="map-card-title">🔥 Bản đồ Tử Chiến (Chỉ Online)</div>
+            <div class="map-card-desc">Chạy Bo Lôi Kiếp thu hẹp bàn cờ + 👁️ Đọc Tâm Thuật soi quân địch + ⚡ Tuyệt Kỹ Tu Tiên!</div>
+          </button>
         </div>
       </div>
+    </section>
 
-      <div class="online-divider">hoặc</div>
-
-      <div class="online-group">
-        <input id="input-room-code" type="text" class="room-input" placeholder="Nhập mã phòng (vd: A1B2C3)" maxlength="12" />
-        <button id="btn-join-room" class="btn btn-secondary">Vào phòng</button>
+    <!-- Deathmatch HUD (Chỉ hiện khi đang chơi Bản đồ Tử Chiến Online) -->
+    <section id="deathmatch-bar" class="deathmatch-bar hidden">
+      <div class="dm-storm-info">
+        <span class="dm-badge">🔥 TỬ CHIẾN</span>
+        <span id="storm-status" class="storm-status">⚡ Lôi Kiếp Bo 1: còn 14 nước (khóa cột A &amp; I)</span>
       </div>
-
-      <div id="online-status" class="online-status">Chưa kết nối phòng nào</div>
+      <div class="dm-mind-group">
+        <span id="opp-mind-hint" class="opp-mind-hint">👁️ Đối thủ đang quan sát...</span>
+        <button id="btn-mind-read" class="btn btn-mind btn-sm" title="Soi quân đối thủ đang chọn trong 3 giây (hồi chiêu 5 lượt)">👁️ Đọc Tâm Thuật</button>
+      </div>
     </section>
 
     <!-- Side Negotiation Bar (Online) -->
@@ -76,9 +107,10 @@
 
     <!-- AI Settings Bar -->
     <section id="ai-bar" class="ai-bar hidden">
-      <div class="ai-row">
+      <!-- Hàng cài đặt cho Đấu Máy (1 AI) -->
+      <div id="ai-single-row" class="ai-row">
         <div class="ai-group">
-          <label for="sel-ai-level">🤖 Cấp độ:</label>
+          <label for="sel-ai-level">🤖 Cảnh giới AI:</label>
           <select id="sel-ai-level" class="ai-select"></select>
         </div>
         <div class="ai-group">
@@ -90,9 +122,34 @@
         </div>
         <div id="ai-level-desc" class="ai-level-desc"></div>
       </div>
+
+      <!-- Hàng cài đặt cho AI vs AI -->
+      <div id="ai-vs-ai-row" class="ai-row hidden">
+        <div class="ai-group">
+          <label for="sel-ai-red" class="xiangqi-text">帥 AI Đỏ:</label>
+          <select id="sel-ai-red" class="ai-select"></select>
+        </div>
+        <div class="ai-group">
+          <label for="sel-ai-white" class="chess-text">♔ AI Trắng:</label>
+          <select id="sel-ai-white" class="ai-select"></select>
+        </div>
+        <div class="ai-group">
+          <label for="sel-ai-speed">Tốc độ:</label>
+          <select id="sel-ai-speed" class="ai-select">
+            <option value="120">Nhanh</option>
+            <option value="450" selected>Vừa</option>
+            <option value="1000">Chậm</option>
+          </select>
+        </div>
+        <div class="ai-group">
+          <button id="btn-aivai-toggle" class="btn btn-primary btn-sm">▶ Bắt đầu</button>
+          <label class="ai-toggle"><input type="checkbox" id="chk-aivai-auto" checked /> Tự đánh ván tiếp</label>
+        </div>
+      </div>
+
       <div class="ai-row">
         <div class="ai-group">
-          <label class="ai-toggle"><input type="checkbox" id="chk-gemini" /> Gemini cố vấn (cấp 5+)</label>
+          <label class="ai-toggle"><input type="checkbox" id="chk-gemini" /> Gemini cố vấn (Bước 3+)</label>
           <input id="input-gemini-key" type="password" class="room-input key-input" placeholder="Dán Gemini API key" autocomplete="off" />
           <input id="input-gemini-model" type="text" class="room-input key-input model-input" value="gemini-2.5-flash" title="Tên model Gemini" />
           <button id="btn-save-gemini" class="btn btn-secondary btn-sm">Lưu</button>
@@ -114,6 +171,27 @@
         </div>
 
         <div class="card status-banner hidden" id="status-banner"></div>
+
+        <div class="card scoreboard-card">
+          <div class="scoreboard-header">
+            <div class="card-title" style="margin-bottom: 0">🏆 Tỉ số trận đấu</div>
+            <button id="btn-reset-score" class="btn btn-secondary btn-sm" title="Reset tỉ số về 0">↻ Reset</button>
+          </div>
+          <div class="scoreboard-grid">
+            <div class="score-box">
+              <span class="score-label xiangqi-text">Cờ Tướng</span>
+              <strong id="wins-xiangqi" class="score-num xiangqi-text">0</strong>
+            </div>
+            <div class="score-box">
+              <span class="score-label">Hòa</span>
+              <strong id="wins-draw" class="score-num">0</strong>
+            </div>
+            <div class="score-box">
+              <span class="score-label chess-text">Cờ Vua</span>
+              <strong id="wins-chess" class="score-num chess-text">0</strong>
+            </div>
+          </div>
+        </div>
 
         <div class="card balance-card">
           <div class="card-title">Tương quan lực lượng</div>
@@ -142,9 +220,15 @@
 
       <!-- Center: The 9x10 Hybrid Board -->
       <section class="board-section">
-        <div class="board-frame">
+        <div class="board-frame" id="board-frame">
           <div class="board-label-top">PHE CỜ TƯỚNG (ĐỎ)</div>
-          <div id="board" class="board" aria-label="Bàn cờ 9x10"></div>
+          <div class="board-wrap">
+            <div id="board" class="board" aria-label="Bàn cờ 9x10"></div>
+            <div id="fx-overlay" class="fx-overlay hidden" aria-hidden="true">
+              <div id="fx-title" class="fx-title"></div>
+              <div id="fx-sub" class="fx-sub"></div>
+            </div>
+          </div>
           <div class="board-label-bottom">PHE CỜ VUA (TRẮNG)</div>
         </div>
       </section>
@@ -215,6 +299,18 @@
           <li><strong>Xe (車):</strong> Đi thẳng/ngang không giới hạn.</li>
           <li><strong>Pháo (炮):</strong> Đi như Xe, ăn quân bằng cách nhảy qua đúng <strong>1 quân ngòi của bất kỳ phe nào</strong>.</li>
           <li><strong>Tốt (兵 — 5 quân):</strong> Chưa qua sông chỉ đi thẳng 1 ô. Qua sông được đi thẳng hoặc ngang 1 ô. Xuống hàng cuối phe Trắng được phong thành <strong>Pháo hoặc Mã</strong>!</li>
+        </ul>
+
+        <h3>4. Hai Bản Đồ Online (Chủ phòng chọn)</h3>
+        <ul>
+          <li><strong>🗺️ Bản đồ Thường (Cổ Điển):</strong> Đánh thuần chiến thuật 9×10 tiêu chuẩn, không có vòng bo hay kỹ năng đặc biệt.</li>
+          <li><strong>🔥 Bản đồ Tử Chiến (Chỉ dành cho Solo Online):</strong>
+            <ul>
+              <li><strong>⏳ Bàn cờ Chạy Bo (Lôi Kiếp):</strong> Nước 14 khóa cột biên A &amp; I (cảnh báo trước 2 nước); nước 26 khóa tiếp cột B &amp; H; nước 38 khóa hàng đáy 1 &amp; 10. Quân nào còn kẹt trong ô bị khóa khi Lôi Kiếp giáng xuống sẽ bị sét đánh bay màu!</li>
+              <li><strong>👁️ Đọc Tâm Thuật:</strong> Hồi chiêu 5 lượt — bấm để soi quân đối thủ đang chạm/nhắm tới trong 3 giây (đối thủ cũng nhận được cảnh báo nên có thể giăng bẫy tâm lý!).</li>
+              <li><strong>⚡ Tuyệt Kỹ Tu Tiên:</strong> Hiệu ứng chữ thư pháp, rung màn hình và âm thanh khi ăn quân lớn, chiếu tướng, bo sập và chiếu bí.</li>
+            </ul>
+          </li>
         </ul>
       </div>
     </div>

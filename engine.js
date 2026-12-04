@@ -1,10 +1,8 @@
 /*
- * Đông Tây Đối Quyết — Engine tìm nước đi (chạy hoàn toàn trên máy, 0 token)
- * Negamax + Alpha-Beta + Iterative Deepening + Quiescence + Transposition Table
- * + Killer/History heuristic + LMR. Luật giống hệt game.js.
- *
- * Toàn bộ engine nằm trong 1 hàm để có thể chạy trong Web Worker (qua Blob),
- * kể cả khi mở file index.html trực tiếp (file://).
+ * Đông Tây Đối Quyết — Engine tìm nước đi nâng cao (chạy trong Web Worker)
+ * Negamax + Alpha-Beta + Iterative Deepening + Null-Move Pruning
+ * + Quiescence Search + Transposition Table + Killer/History + LMR
+ * + Piece-Square Tables (9x10) + An toàn Vua/Tướng + Kiểm soát cột/ngòi Pháo + Tránh lặp nước
  */
 function DTDQ_ENGINE_SOURCE() {
   'use strict';
@@ -16,8 +14,8 @@ function DTDQ_ENGINE_SOURCE() {
   const XK = 9, XA = 10, XE = 11, XH = 12, XR = 13, XC = 14, XP = 15;
 
   const VAL = new Int32Array(16);
-  VAL[Q] = 750; VAL[R] = 500; VAL[B] = 320; VAL[N] = 300; VAL[G] = 250; VAL[P] = 100;
-  VAL[XA] = 200; VAL[XE] = 250; VAL[XH] = 350; VAL[XR] = 500; VAL[XC] = 450; VAL[XP] = 100;
+  VAL[Q] = 760; VAL[R] = 520; VAL[B] = 330; VAL[N] = 315; VAL[G] = 260; VAL[P] = 100;
+  VAL[XA] = 210; VAL[XE] = 260; VAL[XH] = 345; VAL[XR] = 520; VAL[XC] = 465; VAL[XP] = 105;
 
   const MATE = 100000, INF = 1000000, MATE_BOUND = MATE - 1000;
 
@@ -25,17 +23,59 @@ function DTDQ_ENGINE_SOURCE() {
   const DIAG = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
   const ALL8 = ORTHO.concat(DIAG);
   const KNIGHT = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
-  // [dr, dc, legR, legC] — Mã Cờ Tướng bị cản chân
   const HORSE = [
     [-2, -1, -1, 0], [-2, 1, -1, 0], [2, -1, 1, 0], [2, 1, 1, 0],
     [-1, -2, 0, -1], [1, -2, 0, -1], [-1, 2, 0, 1], [1, 2, 0, 1],
   ];
 
+  // Piece-Square Tables (90 ô: row 0..9, col 0..8)
+  const PST_P = new Int16Array(SQ);
+  const PST_XP = new Int16Array(SQ);
+  const PST_N = new Int16Array(SQ);
+  const PST_XH = new Int16Array(SQ);
+  const PST_R = new Int16Array(SQ);
+  const PST_XR = new Int16Array(SQ);
+  const PST_XC = new Int16Array(SQ);
+  const PST_Q = new Int16Array(SQ);
+  const PST_B = new Int16Array(SQ);
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const sq = r * 9 + c;
+      const distC = Math.abs(c - 4);
+      const centerC = 4 - distC; // 0..4
+      const centerR = 4.5 - Math.abs(r - 4.5);
+
+      // Tốt Cờ Vua (đi lên r: 8 -> 0)
+      const advW = 8 - r;
+      PST_P[sq] = advW * 14 + centerC * 4 + (r <= 2 ? (3 - r) * 35 : 0);
+
+      // Tốt Cờ Tướng (đi xuống r: 3 -> 9, qua sông từ r >= 5)
+      PST_XP[sq] = r >= 5
+        ? 85 + (r - 5) * 18 + centerC * 9 + (r >= 8 ? 45 : 0)
+        : r * 6;
+
+      // Mã Cờ Vua & Mã Cờ Tướng: thích trung tâm, tránh biên
+      PST_N[sq] = Math.round(centerC * 10 + centerR * 8) - (c === 0 || c === 8 ? 16 : 0) - (r === 9 ? 14 : 0);
+      PST_XH[sq] = Math.round(centerC * 10 + centerR * 8) - (c === 0 || c === 8 ? 18 : 0) - (r === 0 ? 14 : 0) + (r >= 5 && r <= 7 ? 16 : 0);
+
+      // Xe: kiểm soát hàng đối phương & cột giữa
+      PST_R[sq] = centerC * 4 + (r <= 2 ? 22 : r <= 4 ? 10 : 0);
+      PST_XR[sq] = centerC * 4 + (r >= 7 ? 22 : r >= 5 ? 10 : 0);
+
+      // Pháo: mạnh ở cột giữa (Pháo đầu) & hàng 2/4/7
+      PST_XC[sq] = (c === 4 ? 26 : centerC * 5) + (r === 2 || r === 4 ? 10 : 0) + (r >= 7 ? 14 : 0);
+
+      // Hậu (≤4 ô) & Tịnh (≤4 ô): rất cần tiến gần trung tâm vì giới hạn tầm 4 ô
+      PST_Q[sq] = Math.round(centerC * 7 + centerR * 9) - (r === 9 ? 18 : 0);
+      PST_B[sq] = Math.round(centerC * 8 + centerR * 7) - (r === 9 ? 14 : 0);
+    }
+  }
+
   const board = new Int8Array(SQ);
   const kingSq = [0, 0];
   let hash = 0;
 
-  // Zobrist hashing
   let seed = 0x2545f491;
   function rnd() {
     seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
@@ -45,16 +85,19 @@ function DTDQ_ENGINE_SOURCE() {
   for (let i = 0; i < Z.length; i++) Z[i] = rnd();
   const ZSIDE = rnd();
 
-  // Transposition table
-  const TT_SIZE = 1 << 19, TT_MASK = TT_SIZE - 1;
+  // Transposition Table (1 << 20 = ~1M entries)
+  const TT_SIZE = 1 << 20, TT_MASK = TT_SIZE - 1;
   const ttKey = new Int32Array(TT_SIZE);
   const ttMove = new Int32Array(TT_SIZE);
   const ttScore = new Int32Array(TT_SIZE);
   const ttDepth = new Int8Array(TT_SIZE);
-  const ttFlag = new Int8Array(TT_SIZE); // 0 exact, 1 lower, 2 upper
+  const ttFlag = new Int8Array(TT_SIZE);
 
   const killers = new Int32Array(256);
   const histTab = new Int32Array(SQ * SQ);
+  const repStack = new Int32Array(256);
+  let repTop = 0;
+  let rootHistorySet = null;
 
   let nodes = 0, stopTime = 0, stopped = false;
 
@@ -62,7 +105,17 @@ function DTDQ_ENGINE_SOURCE() {
   const inB = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
   const inPal = (r, c) => r >= 0 && r <= 2 && c >= 3 && c <= 5;
 
-  function load(codes, side) {
+  function computeHash(codes, side) {
+    let h = 0;
+    for (let i = 0; i < SQ; i++) {
+      const p = codes[i] | 0;
+      if (p) h ^= Z[i * 16 + p];
+    }
+    if (side === 1) h ^= ZSIDE;
+    return h;
+  }
+
+  function load(codes, side, prevHashes) {
     hash = 0;
     for (let i = 0; i < SQ; i++) {
       const p = codes[i] | 0;
@@ -72,6 +125,14 @@ function DTDQ_ENGINE_SOURCE() {
       else if (p === XK) kingSq[1] = i;
     }
     if (side === 1) hash ^= ZSIDE;
+    repTop = 0;
+    repStack[repTop++] = hash;
+    rootHistorySet = new Set();
+    if (Array.isArray(prevHashes)) {
+      for (let i = 0; i < prevHashes.length; i++) {
+        rootHistorySet.add(computeHash(prevHashes[i].codes, prevHashes[i].side));
+      }
+    }
   }
 
   // ---------- Move generation ----------
@@ -246,7 +307,6 @@ function DTDQ_ENGINE_SOURCE() {
       return false;
     }
 
-    // by Cờ Tướng
     for (let i = 0; i < 4; i++) {
       const dr = ORTHO[i][0], dc = ORTHO[i][1];
       let d = 1, t = 0;
@@ -303,7 +363,6 @@ function DTDQ_ENGINE_SOURCE() {
     return attacked(kingSq[side], 1 - side) || facing();
   }
 
-  // ---------- Make / Unmake ----------
   function make(m) {
     const from = m & 127, to = (m >> 7) & 127, promo = m >> 14;
     const p = board[from], cap = board[to];
@@ -333,33 +392,114 @@ function DTDQ_ENGINE_SOURCE() {
     else if (p === XK) kingSq[1] = from;
   }
 
-  // ---------- Evaluation (centipawns, từ góc nhìn `side`) ----------
+  // ---------- Evaluation nâng cao ----------
   function evaluate(side) {
     let s = 0;
+    let bCount = 0, xeCount = 0, xaCount = 0, xcCount = 0;
+    const kr0 = (kingSq[0] / 9) | 0, kc0 = kingSq[0] - kr0 * 9;
+    const kr1 = (kingSq[1] / 9) | 0, kc1 = kingSq[1] - kr1 * 9;
+
     for (let sq = 0; sq < SQ; sq++) {
       const p = board[sq];
       if (p === 0) continue;
       const r = (sq / 9) | 0, c = sq - r * 9;
-      const centr = (4 - Math.abs(c - 4)) + (4.5 - Math.abs(r - 4.5));
       switch (p) {
-        case P: s += 100 + (8 - r) * 10 + (c >= 2 && c <= 6 ? 6 : 0) + (r <= 2 ? 40 : 0); break;
-        case N: s += 300 + centr * 6; break;
-        case B: s += 320 + centr * 2; break;
-        case R: s += 500; break;
-        case Q: s += 750 + centr * 2; break;
-        case G: s += 250 + (r >= 8 ? 10 : 0); break;
-        case K: s += r >= 8 ? 20 : -12 * (8 - r); break;
-        case XP: s -= 100 + (r >= 5 ? 90 + (r - 5) * 10 + (4 - Math.abs(c - 4)) * 6 : r * 5); break;
-        case XH: s -= 350 + centr * 6; break;
-        case XE: s -= 250; break;
-        case XA: s -= 200; break;
-        case XR: s -= 500; break;
-        case XC: s -= 450 + (r <= 2 ? 5 : 0); break;
-        case XK: s -= r === 0 ? 10 : 0; break;
+        case P: s += 100 + PST_P[sq]; break;
+        case N: s += 315 + PST_N[sq]; break;
+        case B: s += 330 + PST_B[sq]; bCount++; break;
+        case R: {
+          s += 520 + PST_R[sq];
+          // Thưởng Xe đứng cùng cột với Tướng Đỏ
+          if (c === kc1) s += 18;
+          break;
+        }
+        case Q: {
+          s += 760 + PST_Q[sq];
+          // Thưởng Hậu áp sát vùng Cung Đỏ
+          const d = Math.max(Math.abs(r - kr1), Math.abs(c - kc1));
+          if (d <= 4) s += (5 - d) * 10;
+          break;
+        }
+        case G: {
+          s += 260;
+          // Cận vệ bảo vệ gần Vua Trắng
+          const d = Math.max(Math.abs(r - kr0), Math.abs(c - kc0));
+          if (d <= 2) s += 14;
+          break;
+        }
+        case K: {
+          s += (r >= 8 ? 24 : -18 * (8 - r));
+          // Khiên Tốt trước Vua Trắng
+          if (r === 9) {
+            if (board[8 * 9 + c] === P) s += 18;
+            if (c > 0 && board[8 * 9 + c - 1] === P) s += 10;
+            if (c < 8 && board[8 * 9 + c + 1] === P) s += 10;
+          }
+          break;
+        }
+        case XP: s -= 105 + PST_XP[sq]; break;
+        case XH: {
+          s -= 345 + PST_XH[sq];
+          // Phạt nhẹ nếu Mã bị cản chân nhiều hướng
+          let blocked = 0;
+          if (r > 0 && board[(r - 1) * 9 + c]) blocked++;
+          if (r < 9 && board[(r + 1) * 9 + c]) blocked++;
+          if (c > 0 && board[r * 9 + c - 1]) blocked++;
+          if (c < 8 && board[r * 9 + c + 1]) blocked++;
+          s += blocked * 7;
+          break;
+        }
+        case XE:
+          s -= 260 + (r >= 5 ? 18 : 6);
+          xeCount++;
+          break;
+        case XA:
+          s -= 210 + (r === 1 && c === 4 ? 14 : 0);
+          xaCount++;
+          break;
+        case XR: {
+          s -= 520 + PST_XR[sq];
+          if (c === kc0) s -= 18;
+          break;
+        }
+        case XC: {
+          s -= 465 + PST_XC[sq];
+          xcCount++;
+          // Pháo cùng cột Vua Trắng rất nguy hiểm
+          if (c === kc0) s -= 24;
+          break;
+        }
+        case XK:
+          s -= (r === 0 ? 18 : r === 1 ? 4 : -16);
+          break;
       }
     }
+
+    // Thưởng cặp quân phối hợp
+    if (bCount >= 2) s += 24;
+    if (xaCount >= 2) s -= 28; // Đủ cặp Sĩ giữ cung cực chắc
+    if (xeCount >= 2) s -= 20;
+    if (xcCount >= 2) s -= 24; // Song Pháo
+
     s = side === 0 ? s : -s;
-    return s + 10; // tempo
+    return s + 12;
+  }
+
+  function hasNonPawnMaterial(side) {
+    for (let sq = 0; sq < SQ; sq++) {
+      const p = board[sq];
+      if (p === 0 || sideOf(p) !== side) continue;
+      if (side === 0 ? (p !== K && p !== P) : (p !== XK && p !== XP && p !== XA)) return true;
+    }
+    return false;
+  }
+
+  function isRepetition() {
+    if (rootHistorySet && rootHistorySet.has(hash)) return true;
+    for (let i = repTop - 2; i >= 0; i -= 2) {
+      if (repStack[i] === hash) return true;
+    }
+    return false;
   }
 
   // ---------- Move ordering ----------
@@ -395,7 +535,7 @@ function DTDQ_ENGINE_SOURCE() {
     checkTime();
     if (stopped) return 0;
     const stand = evaluate(side);
-    if (qd >= 8) return stand;
+    if (qd >= 10) return stand;
     if (stand >= beta) return stand;
     if (stand > alpha) alpha = stand;
 
@@ -405,6 +545,9 @@ function DTDQ_ENGINE_SOURCE() {
     for (let i = 0; i < moves.length; i++) {
       pickNext(moves, scores, i);
       const m = moves[i];
+      // Delta pruning nhẹ
+      const capVal = VAL[board[(m >> 7) & 127]];
+      if (stand + capVal + 200 < alpha && !(m >> 14)) continue;
       const cap = make(m);
       if (illegalFor(side)) { unmake(m, cap); continue; }
       const score = -quiesce(-beta, -alpha, ply + 1, 1 - side, qd + 1);
@@ -416,19 +559,22 @@ function DTDQ_ENGINE_SOURCE() {
     return alpha;
   }
 
-  function negamax(depth, alpha, beta, ply, side) {
+  function negamax(depth, alpha, beta, ply, side, allowNull) {
     checkTime();
     if (stopped) return 0;
 
+    if (ply > 0 && isRepetition()) return 0;
+
     const inChk = attacked(kingSq[side], 1 - side);
-    if (inChk && ply < 40) depth++;
+    if (inChk && ply < 48) depth++;
     if (depth <= 0) return quiesce(alpha, beta, ply, side, 0);
 
     const idx = hash & TT_MASK;
     let ttm = 0;
+    const isPv = beta - alpha > 1;
     if (ttKey[idx] === hash) {
       ttm = ttMove[idx];
-      if (ttDepth[idx] >= depth) {
+      if (!isPv && ttDepth[idx] >= depth) {
         let sc = ttScore[idx];
         if (sc > MATE_BOUND) sc -= ply; else if (sc < -MATE_BOUND) sc += ply;
         const f = ttFlag[idx];
@@ -436,6 +582,16 @@ function DTDQ_ENGINE_SOURCE() {
         if (f === 1 && sc >= beta) return sc;
         if (f === 2 && sc <= alpha) return sc;
       }
+    }
+
+    // Null-Move Pruning (tăng độ sâu tính toán thêm 2-3 ply!)
+    if (allowNull && !isPv && !inChk && depth >= 3 && hasNonPawnMaterial(side)) {
+      hash ^= ZSIDE;
+      const R_RED = depth >= 6 ? 3 : 2;
+      const nullScore = -negamax(depth - 1 - R_RED, -beta, -beta + 1, ply + 1, 1 - side, false);
+      hash ^= ZSIDE;
+      if (stopped) return 0;
+      if (nullScore >= beta && nullScore < MATE_BOUND) return beta;
     }
 
     const moves = [];
@@ -449,19 +605,24 @@ function DTDQ_ENGINE_SOURCE() {
       const m = moves[i];
       const cap = make(m);
       if (illegalFor(side)) { unmake(m, cap); continue; }
+      repStack[repTop++] = hash;
       legal++;
       const quiet = !cap && !(m >> 14);
       let score;
       if (legal === 1) {
-        score = -negamax(depth - 1, -beta, -alpha, ply + 1, 1 - side);
+        score = -negamax(depth - 1, -beta, -alpha, ply + 1, 1 - side, true);
       } else {
         let red = 0;
-        if (depth >= 3 && legal > 4 && quiet && !inChk) red = legal > 12 ? 2 : 1;
-        score = -negamax(depth - 1 - red, -alpha - 1, -alpha, ply + 1, 1 - side);
+        if (depth >= 3 && legal > 3 && quiet && !inChk) {
+          red = legal > 14 ? 2 : 1;
+          if (depth >= 6 && legal > 24) red = 3;
+        }
+        score = -negamax(depth - 1 - red, -alpha - 1, -alpha, ply + 1, 1 - side, true);
         if (score > alpha && (red > 0 || score < beta)) {
-          score = -negamax(depth - 1, -beta, -alpha, ply + 1, 1 - side);
+          score = -negamax(depth - 1, -beta, -alpha, ply + 1, 1 - side, true);
         }
       }
+      repTop--;
       unmake(m, cap);
       if (stopped) return 0;
 
@@ -477,7 +638,7 @@ function DTDQ_ENGINE_SOURCE() {
       }
     }
 
-    if (legal === 0) return -MATE + ply; // bị chiếu bí hoặc hết nước = thua (giống luật game)
+    if (legal === 0) return -MATE + ply;
 
     let store = best;
     if (store > MATE_BOUND) store += ply; else if (store < -MATE_BOUND) store -= ply;
@@ -495,20 +656,15 @@ function DTDQ_ENGINE_SOURCE() {
     return { fromR: fr, fromC: from - fr * 9, toR: tr, toC: to - tr * 9, promo, s };
   }
 
-  /**
-   * params: { board: number[90], side: 0|1, maxDepth, timeMs, margin }
-   * margin > 0: các nước trong khoảng [best - margin, best] được chấm điểm chính xác
-   * (dùng cho độ "ngẫu nhiên có kiểm soát" của cấp thấp và cho Gemini chọn).
-   */
   function search(params) {
-    load(params.board, params.side);
+    load(params.board, params.side, params.history);
     const side = params.side;
     const margin = params.margin | 0;
     stopTime = Date.now() + (params.timeMs || 1000);
     stopped = false;
     nodes = 0;
     killers.fill(0);
-    histTab.fill(0);
+    for (let i = 0; i < histTab.length; i++) histTab[i] >>= 2; // giữ lại 1 phần history
 
     const pseudo = [];
     gen(side, pseudo, false);
@@ -526,27 +682,29 @@ function DTDQ_ENGINE_SOURCE() {
     let order = legalMoves.map((m) => ({ m, s: null }));
     let depthDone = 0;
 
-    for (let depth = 1; depth <= (params.maxDepth || 4); depth++) {
+    for (let depth = 1; depth <= (params.maxDepth || 6); depth++) {
       let best = -INF;
       const results = [];
       for (let i = 0; i < order.length; i++) {
         const m = order[i].m;
         const cap = make(m);
+        repStack[repTop++] = hash;
         let score;
         if (i === 0) {
-          score = -negamax(depth - 1, -INF, INF, 1, 1 - side);
+          score = -negamax(depth - 1, -INF, INF, 1, 1 - side, true);
         } else {
           const lower = best - margin;
-          score = -negamax(depth - 1, -lower - 1, -lower, 1, 1 - side);
-          if (score > lower && !stopped) score = -negamax(depth - 1, -INF, -lower, 1, 1 - side);
+          score = -negamax(depth - 1, -lower - 1, -lower, 1, 1 - side, true);
+          if (score > lower && !stopped) score = -negamax(depth - 1, -INF, -lower, 1, 1 - side, true);
         }
+        repTop--;
         unmake(m, cap);
         if (stopped) break;
         results.push({ m, s: score });
         if (score > best) best = score;
       }
 
-      if (stopped && depth > 1) break; // bỏ vòng chưa xong, giữ kết quả độ sâu trước
+      if (stopped && depth > 1) break;
 
       results.sort((a, b) => b.s - a.s);
       const seen = new Set(results.map((x) => x.m));
@@ -564,7 +722,6 @@ function DTDQ_ENGINE_SOURCE() {
 
   const api = { search };
 
-  // Khởi động trong Web Worker
   if (typeof window === 'undefined' && typeof self !== 'undefined' && typeof self.postMessage === 'function') {
     self.onmessage = (e) => {
       const { id, params } = e.data || {};
