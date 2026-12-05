@@ -431,6 +431,12 @@ function isBluffActive() {
   return gameVariant === 'hybrid' && gameMode === 'online' && onlineMap === 'bluff';
 }
 
+function controllerOf(p, r) {
+  if (!p) return null;
+  if (!isBluffActive() || p.revealed || p.type === 'K' || p.type === 'k') return p.side;
+  return r <= 4 ? SIDE_XIANGQI : SIDE_CHESS;
+}
+
 function getCellStormLockStage(r, c, plies = history.length) {
   if (!isDeathmatchActive()) return 0;
   for (let i = 0; i < STORM_STAGES.length; i++) {
@@ -766,7 +772,7 @@ function findCheckingPieces(b, checkedSide) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const p = b[r][c];
-      if (p && p.side === enemySide) {
+      if (p && controllerOf(p, r) === enemySide) {
         const attacks = getPseudoMoves(b, r, c);
         if (attacks.some((m) => m.r === royal.r && m.c === royal.c)) {
           attackers.push({ r, c });
@@ -824,14 +830,14 @@ function getPseudoMoves(b, r, c) {
   const piece = b[r][c];
   if (!piece) return [];
   const moves = [];
-  const { side } = piece;
+  const side = controllerOf(piece, r);
   // Trong Cờ Bịp (như Cờ Úp): quân chưa lật đi theo vị trí ô ban đầu (slotType), riêng Vua/Tướng đi theo Vua/Tướng
   const isRoyal = piece.type === 'K' || piece.type === 'k';
   const type = (isBluffActive() && !piece.revealed && !isRoyal && piece.slotType) ? piece.slotType : piece.type;
 
-  const canCaptureTarget = (target) => {
+  const canCaptureTarget = (target, tr) => {
     if (!target) return false;
-    if (target.side !== side) return true;
+    if (controllerOf(target, tr) !== side) return true;
     return isBluffActive() && (target.type === 'K' || target.type === 'k') && !royalRevealed[side];
   };
 
@@ -842,7 +848,7 @@ function getPseudoMoves(b, r, c) {
       if (!mustCapture) moves.push({ r: nr, c: nc });
       return true;
     }
-    if (canCapture && canCaptureTarget(target)) {
+    if (canCapture && canCaptureTarget(target, nr)) {
       moves.push({ r: nr, c: nc });
     }
     return false;
@@ -858,7 +864,7 @@ function getPseudoMoves(b, r, c) {
         if (!target) {
           moves.push({ r: nr, c: nc });
         } else {
-          if (canCaptureTarget(target)) moves.push({ r: nr, c: nc });
+          if (canCaptureTarget(target, nr)) moves.push({ r: nr, c: nc });
           break;
         }
       }
@@ -976,7 +982,7 @@ function getPseudoMoves(b, r, c) {
             }
           } else {
             if (target) {
-              if (canCaptureTarget(target)) moves.push({ r: nr, c: nc });
+              if (canCaptureTarget(target, nr)) moves.push({ r: nr, c: nc });
               break;
             }
           }
@@ -1031,7 +1037,7 @@ function isInCheck(b, side) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const p = b[r][c];
-      if (p && p.side === enemySide) {
+      if (p && controllerOf(p, r) === enemySide) {
         const attacks = getPseudoMoves(b, r, c);
         if (attacks.some((m) => m.r === royal.r && m.c === royal.c)) {
           return true;
@@ -1050,14 +1056,15 @@ function getLegalMoves(b, r, c) {
   const piece = b[r][c];
   if (!piece) return [];
   const pseudo = getPseudoMoves(b, r, c);
-  if (isBluffActive() && !royalRevealed[piece.side]) {
+  const ctrlSide = controllerOf(piece, r);
+  if (isBluffActive() && !royalRevealed[ctrlSide]) {
     return pseudo;
   }
   return pseudo.filter((m) => {
     const next = cloneBoard(b);
     next[m.r][m.c] = next[r][c];
     next[r][c] = null;
-    return !isInCheck(next, piece.side);
+    return !isInCheck(next, ctrlSide);
   });
 }
 
@@ -1065,7 +1072,7 @@ function getAllLegalMovesForSide(b, side) {
   const all = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (b[r][c] && b[r][c].side === side) {
+      if (b[r][c] && controllerOf(b[r][c], r) === side) {
         const moves = getLegalMoves(b, r, c);
         for (const m of moves) {
           all.push({ fromR: r, fromC: c, toR: m.r, toC: m.c });
@@ -1791,7 +1798,7 @@ function onCellClick(r, c) {
     return;
   }
 
-  if (clicked && clicked.side === turn) {
+  if (clicked && controllerOf(clicked, r) === turn) {
     if (selected && selected.r === r && selected.c === c) {
       selected = null;
       validMoves = [];
