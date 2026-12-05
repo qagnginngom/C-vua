@@ -248,6 +248,9 @@
     const target = board[toR][toC];
     if (target) {
       if (!target.dead) {
+        if (target.type !== 'P' && typeof window.playMemeSound === 'function') {
+          window.playMemeSound(target.type);
+        }
         scores[moving.owner] += VAL[target.type] || 1;
         if (target.type === 'K') {
           eliminatePlayer(target.owner);

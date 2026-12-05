@@ -294,6 +294,60 @@ function playSfx(kind) {
   } catch (e) { /* ignore audio errors */ }
 }
 
+// Âm thanh Meme khi ăn các quân tướng của 2 bên (chạy mọi chế độ & mọi bản đồ)
+function playMemeSound(capturedType) {
+  if (!soundEnabled) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+
+    const oscPlay = (freq, dur, type, vol, delay = 0, endFreq = null) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + delay);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + delay + dur);
+      gain.gain.setValueAtTime(vol, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur);
+    };
+
+    const bigPieces = ['Q', 'R', 'r', 'c', 'K', 'k'];
+    if (bigPieces.includes(capturedType)) {
+      const pick = Math.floor(Math.random() * 2);
+      if (pick === 0) {
+        // Vine Boom trầm rền
+        oscPlay(115, 0.48, 'sine', 0.35, 0, 28);
+        oscPlay(72, 0.52, 'triangle', 0.25, 0, 24);
+      } else {
+        // Sad Trombone (Womp womp wooooomp)
+        oscPlay(311, 0.16, 'sawtooth', 0.13, 0, 293);
+        oscPlay(293, 0.16, 'sawtooth', 0.13, 0.18, 277);
+        oscPlay(277, 0.16, 'sawtooth', 0.13, 0.36, 261);
+        oscPlay(261, 0.42, 'sawtooth', 0.15, 0.54, 233);
+      }
+    } else {
+      const pick = Math.floor(Math.random() * 2);
+      if (pick === 0) {
+        // BONK!
+        oscPlay(540, 0.11, 'triangle', 0.24, 0, 150);
+        oscPlay(220, 0.09, 'sine', 0.2, 0.02, 95);
+      } else {
+        // OOF!
+        oscPlay(390, 0.14, 'square', 0.12, 0, 165);
+        oscPlay(260, 0.12, 'triangle', 0.16, 0.03, 120);
+      }
+    }
+  } catch (e) { /* ignore audio errors */ }
+}
+window.playMemeSound = playMemeSound;
+
 function triggerFX(title, sub = '', shake = false) {
   if (!isDeathmatchActive() || !fxOverlayEl) return;
   fxTitleEl.textContent = title;
@@ -1040,20 +1094,23 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
     oppIsSelecting = false;
   }
 
-  // Âm thanh & Tuyệt Kỹ Tiên Nghịch khi ăn quân
+  // Âm thanh Meme & Tuyệt Kỹ Tiên Nghịch khi ăn quân
   const heavyTypes = ['Q', 'R', 'r', 'c', 'B', 'N', 'h', 'e'];
   if (target) {
+    const isMajor = target.type !== 'P' && target.type !== 'p';
     const isHeavy = heavyTypes.includes(target.type);
     spawnCaptureVFX(fromR, fromC, toR, toC, moving.side, isHeavy);
+    if (isMajor) {
+      playMemeSound(target.type);
+    } else {
+      playSfx('capture');
+    }
     if (isHeavy) {
-      playSfx('heavy');
       const xSkills = ['⚡ CỰC CẢNH THẦN THỨC!', '🔥 CẤM PHIÊN TẾ THIÊN!', '⚔️ ĐẠP THIÊN NHẤT KIẾM!', '☄️ SÁT LỤC TIÊN QUYẾT!'];
       const cSkills = ['👑 THÁNH QUANG TRẢM PHÁ!', '⚡ LÔI ĐÌNH VẠN QUÂN!', '🔥 PHÁ THIÊN NHẤT KÍCH!', '⚔️ HỦY DIỆT CHI KIẾM!'];
       const pool = moving.side === SIDE_XIANGQI ? xSkills : cSkills;
       const title = pool[(history.length + toR + toC) % pool.length];
       triggerFX(title, `${PIECE_META[moving.type].symbol} ${PIECE_META[moving.type].name} tiêu diệt ${PIECE_META[target.type].symbol} ${PIECE_META[target.type].name}!`, true);
-    } else {
-      playSfx('capture');
     }
   } else {
     playSfx('move');
