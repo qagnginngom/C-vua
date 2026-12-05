@@ -83,7 +83,8 @@ let onlineConnected = false;
 let myPref = null;
 let oppPref = null;
 let sidesAgreed = false;
-let onlineMap = 'classic'; // 'classic' | 'deathmatch'
+let onlineMap = 'classic'; // 'classic' | 'deathmatch' | 'bluff'
+let royalRevealed = { chess: false, xiangqi: false };
 
 // Deathmatch (Bản đồ Tử Chiến Online) & FX state
 let soundEnabled = true;
@@ -142,6 +143,7 @@ const btnFsExit = document.getElementById('btn-fs-exit');
 const btnSound = document.getElementById('btn-sound');
 const btnMapClassic = document.getElementById('btn-map-classic');
 const btnMapDeathmatch = document.getElementById('btn-map-deathmatch');
+const btnMapBluff = document.getElementById('btn-map-bluff');
 const deathmatchBarEl = document.getElementById('deathmatch-bar');
 const stormStatusEl = document.getElementById('storm-status');
 const oppMindHintEl = document.getElementById('opp-mind-hint');
@@ -222,9 +224,38 @@ function boardKey(b, side) {
   return s;
 }
 
-function initGame() {
-  board = createInitialBoard();
+function shuffleArr(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+  }
+  return a;
+}
+
+function createBluffBoard() {
+  const b = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+  const allSlots = [
+    [0,0,'r'],[0,1,'h'],[0,2,'e'],[0,3,'a'],[0,4,'k'],[0,5,'a'],[0,6,'e'],[0,7,'h'],[0,8,'r'],
+    [2,1,'c'],[2,7,'c'],[3,0,'p'],[3,2,'p'],[3,4,'p'],[3,6,'p'],[3,8,'p'],
+    [9,0,'R'],[9,1,'N'],[9,2,'Q'],[9,3,'B'],[9,4,'K'],[9,5,'G'],[9,7,'N'],[9,8,'R'],
+    [8,0,'P'],[8,2,'P'],[8,4,'P'],[8,5,'P'],[8,8,'P'],
+  ];
+  const allPieces = shuffleArr([
+    ...['r','h','e','a','k','a','e','h','r','c','c','p','p','p','p','p'].map((type) => ({ type, side: SIDE_XIANGQI })),
+    ...['R','N','Q','B','K','G','N','R','P','P','P','P','P'].map((type) => ({ type, side: SIDE_CHESS })),
+  ]);
+  allSlots.forEach(([r, c, slotType], idx) => {
+    const piece = allPieces[idx];
+    b[r][c] = { type: piece.type, side: piece.side, slotType, revealed: false };
+  });
+  return b;
+}
+
+function initGame(customBoard = null) {
+  board = customBoard || (isBluffActive() ? createBluffBoard() : createInitialBoard());
   turn = gameVariant === 'hybrid' ? SIDE_XIANGQI : SIDE_CHESS;
+  royalRevealed = { chess: false, xiangqi: false };
   selected = null;
   validMoves = [];
   history = [];
@@ -349,7 +380,7 @@ function playMemeSound(capturedType) {
 window.playMemeSound = playMemeSound;
 
 function triggerFX(title, sub = '', shake = false) {
-  if (!isDeathmatchActive() || !fxOverlayEl) return;
+  if ((!isDeathmatchActive() && !isBluffActive()) || !fxOverlayEl) return;
   fxTitleEl.textContent = title;
   fxSubEl.textContent = sub;
   fxOverlayEl.classList.remove('hidden');
@@ -394,6 +425,10 @@ let isFullscreen = false;
 
 function isDeathmatchActive() {
   return gameVariant === 'hybrid' && gameMode === 'online' && onlineMap === 'deathmatch';
+}
+
+function isBluffActive() {
+  return gameVariant === 'hybrid' && gameMode === 'online' && onlineMap === 'bluff';
 }
 
 function getCellStormLockStage(r, c, plies = history.length) {
@@ -671,9 +706,14 @@ function updateMapCardsUI() {
   btnMapClassic.classList.toggle('active', onlineMap === 'classic');
   btnMapDeathmatch.classList.toggle('active', onlineMap === 'deathmatch');
   btnMapDeathmatch.classList.toggle('deathmatch', onlineMap === 'deathmatch');
+  if (btnMapBluff) {
+    btnMapBluff.classList.toggle('active', onlineMap === 'bluff');
+    btnMapBluff.classList.toggle('bluff', onlineMap === 'bluff');
+  }
   const lockForGuest = onlineConnected && !isHost;
   btnMapClassic.disabled = lockForGuest;
   btnMapDeathmatch.disabled = lockForGuest;
+  if (btnMapBluff) btnMapBluff.disabled = lockForGuest;
 }
 
 function updateVariantLabels() {
@@ -784,7 +824,16 @@ function getPseudoMoves(b, r, c) {
   const piece = b[r][c];
   if (!piece) return [];
   const moves = [];
-  const { type, side } = piece;
+  const { side } = piece;
+  // Trong Cờ Bịp (như Cờ Úp): quân chưa lật đi theo vị trí ô ban đầu (slotType), riêng Vua/Tướng đi theo Vua/Tướng
+  const isRoyal = piece.type === 'K' || piece.type === 'k';
+  const type = (isBluffActive() && !piece.revealed && !isRoyal && piece.slotType) ? piece.slotType : piece.type;
+
+  const canCaptureTarget = (target) => {
+    if (!target) return false;
+    if (target.side !== side) return true;
+    return isBluffActive() && (target.type === 'K' || target.type === 'k') && !royalRevealed[side];
+  };
 
   const addIfValid = (nr, nc, canCapture = true, mustCapture = false) => {
     if (!inBounds(nr, nc) || isCellStormLocked(nr, nc)) return false;
@@ -793,7 +842,7 @@ function getPseudoMoves(b, r, c) {
       if (!mustCapture) moves.push({ r: nr, c: nc });
       return true;
     }
-    if (canCapture && target.side !== side) {
+    if (canCapture && canCaptureTarget(target)) {
       moves.push({ r: nr, c: nc });
     }
     return false;
@@ -809,7 +858,7 @@ function getPseudoMoves(b, r, c) {
         if (!target) {
           moves.push({ r: nr, c: nc });
         } else {
-          if (target.side !== side) moves.push({ r: nr, c: nc });
+          if (canCaptureTarget(target)) moves.push({ r: nr, c: nc });
           break;
         }
       }
@@ -864,14 +913,15 @@ function getPseudoMoves(b, r, c) {
     // --- XIANGQI ---
     case 'k': {
       const kDirs = gameVariant === 'hybrid' ? all8 : ortho;
+      const freeBluffK = isBluffActive() && !royalRevealed[side];
       for (const [dr, dc] of kDirs) {
-        if (inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
+        if (freeBluffK || inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
       }
       break;
     }
     case 'a':
       for (const [dr, dc] of diag) {
-        if (inAdvisorZone(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
+        if (isBluffActive() || inAdvisorZone(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
       }
       if (isDeathmatchActive()) {
         for (const [dr, dc] of [[0, -1], [0, 1]]) {
@@ -926,7 +976,7 @@ function getPseudoMoves(b, r, c) {
             }
           } else {
             if (target) {
-              if (target.side !== side) moves.push({ r: nr, c: nc });
+              if (canCaptureTarget(target)) moves.push({ r: nr, c: nc });
               break;
             }
           }
@@ -1000,6 +1050,9 @@ function getLegalMoves(b, r, c) {
   const piece = b[r][c];
   if (!piece) return [];
   const pseudo = getPseudoMoves(b, r, c);
+  if (isBluffActive() && !royalRevealed[piece.side]) {
+    return pseudo;
+  }
   return pseudo.filter((m) => {
     const next = cloneBoard(b);
     next[m.r][m.c] = next[r][c];
@@ -1034,8 +1087,18 @@ function formatCoord(r, c) {
 function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = false) {
   const moving = board[fromR][fromC];
   const target = board[toR][toC];
+  const isBluffRoyalCatch =
+    isBluffActive() &&
+    target &&
+    (target.type === 'K' || target.type === 'k') &&
+    !royalRevealed[target.side];
 
-  // Save snapshot for Undo
+  // Save snapshot for Undo (trong Cờ Bịp giấu ký hiệu mọi quân chưa lộ, chỉ hiện Vua/Tướng đã lộ)
+  const isMovingRoyalRevealed = (moving.type === 'K' || moving.type === 'k') && royalRevealed[moving.side];
+  const hideMoveNotation = isBluffActive() && !moving.revealed && !isMovingRoyalRevealed;
+  const moveSym = hideMoveNotation ? '🎭' : PIECE_META[moving.type].symbol;
+  const hideTargetNotation = isBluffActive() && target && !target.revealed && !isBluffRoyalCatch;
+  const targetSym = target ? (hideTargetNotation ? '🎭' : PIECE_META[target.type].symbol) : '';
   history.push({
     board: cloneBoard(board),
     turn,
@@ -1044,22 +1107,55 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
       xiangqi: [...captured.xiangqi],
     },
     lastMove,
-    notation: `${PIECE_META[moving.type].symbol} ${formatCoord(fromR, fromC)} → ${formatCoord(toR, toC)}${target ? ' ×' + PIECE_META[target.type].symbol : ''}`,
+    notation: `${moveSym} ${formatCoord(fromR, fromC)} → ${formatCoord(toR, toC)}${target ? ' ×' + targetSym : ''}`,
     side: moving.side,
   });
 
-  if (target) {
-    captured[target.side].push(target.type);
+  if (isBluffRoyalCatch) {
+    // Hiện thân Vua/Tướng trở về vị trí chuẩn như chế độ thường!
+    royalRevealed[target.side] = true;
     halfMoveClock = 0;
-  } else if (moving.type === 'P' || moving.type === 'p') {
-    halfMoveClock = 0;
-  } else {
-    halfMoveClock++;
-  }
+    const homeR = target.side === SIDE_CHESS ? 9 : 0;
+    const homeC = 4;
+    const occupant = board[homeR][homeC];
 
-  board[toR][toC] = { ...moving };
-  board[fromR][fromC] = null;
-  lastMove = { fromR, fromC, toR, toC };
+    const flippedMover = { ...moving };
+    if (isBluffActive() && !flippedMover.revealed && flippedMover.type !== 'K' && flippedMover.type !== 'k') {
+      flippedMover.revealed = true;
+    }
+    board[toR][toC] = flippedMover;
+    board[fromR][fromC] = null;
+    if (occupant && !(homeR === toR && homeC === toC) && !(homeR === fromR && homeC === fromC)) {
+      board[fromR][fromC] = { ...occupant };
+    }
+    board[homeR][homeC] = { type: target.type, side: target.side, revealed: true };
+    lastMove = { fromR, fromC, toR, toC };
+
+    playMemeSound(target.type);
+    const royalName = target.side === SIDE_CHESS ? 'Vua Trắng (♔)' : 'Tướng Đỏ (帥)';
+    const msg = moving.side === target.side
+      ? `${royalName} được quân nhà giải cứu, hiện thân về vị trí chuẩn!`
+      : `${royalName} bị bắt trúng và hiện thân trở về vị trí chuẩn!`;
+    triggerFX('🎭 HIỆN THÂN!', msg, true);
+  } else {
+    if (target) {
+      captured[target.side].push(target.type);
+      halfMoveClock = 0;
+    } else if (moving.type === 'P' || moving.type === 'p') {
+      halfMoveClock = 0;
+    } else {
+      halfMoveClock++;
+    }
+
+    // Lật quân ngay sau nước đi đầu tiên trong Cờ Bịp (như Cờ Úp)
+    const flippedPiece = { ...moving };
+    if (isBluffActive() && !flippedPiece.revealed && flippedPiece.type !== 'K' && flippedPiece.type !== 'k') {
+      flippedPiece.revealed = true;
+    }
+    board[toR][toC] = flippedPiece;
+    board[fromR][fromC] = null;
+    lastMove = { fromR, fromC, toR, toC };
+  }
 
   // Check Pawn promotion
   const needsChessPromo = moving.type === 'P' && (
@@ -1096,7 +1192,7 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
 
   // Âm thanh Meme & Tuyệt Kỹ Tiên Nghịch khi ăn quân
   const heavyTypes = ['Q', 'R', 'r', 'c', 'B', 'N', 'h', 'e'];
-  if (target) {
+  if (target && !isBluffRoyalCatch) {
     const isMajor = target.type !== 'P' && target.type !== 'p';
     const isHeavy = heavyTypes.includes(target.type);
     spawnCaptureVFX(fromR, fromC, toR, toC, moving.side, isHeavy);
@@ -1105,7 +1201,7 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
     } else {
       playSfx('capture');
     }
-    if (isHeavy) {
+    if (isHeavy && !isBluffActive()) {
       const xSkills = ['⚡ CỰC CẢNH THẦN THỨC!', '🔥 CẤM PHIÊN TẾ THIÊN!', '⚔️ ĐẠP THIÊN NHẤT KIẾM!', '☄️ SÁT LỤC TIÊN QUYẾT!'];
       const cSkills = ['👑 THÁNH QUANG TRẢM PHÁ!', '⚡ LÔI ĐÌNH VẠN QUÂN!', '🔥 PHÁ THIÊN NHẤT KÍCH!', '⚔️ HỦY DIỆT CHI KIẾM!'];
       const pool = moving.side === SIDE_XIANGQI ? xSkills : cSkills;
@@ -1136,7 +1232,8 @@ function finishTurn() {
   positionCounts.set(key, count);
 
   const oppMoves = getAllLegalMovesForSide(board, turn);
-  if (oppMoves.length === 0) {
+  const royalAlive = findRoyal(board, turn) !== null;
+  if (!royalAlive || (oppMoves.length === 0 && (!isBluffActive() || royalRevealed[turn]))) {
     gameOver = true;
     gameResult = turn === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS;
     recordScore(gameResult);
@@ -1146,7 +1243,7 @@ function finishTurn() {
     gameOver = true;
     gameResult = 'draw';
     recordScore('draw');
-  } else if (isInCheck(board, turn)) {
+  } else if (isInCheck(board, turn) && (!isBluffActive() || royalRevealed[turn])) {
     playSfx('check');
     triggerFX('⚔️ KIẾM KHÍ BỨC NHÂN!', `${turn === SIDE_CHESS ? 'Vua Trắng' : 'Tướng Đỏ'} đang bị CHIẾU!`, false);
   }
@@ -1742,7 +1839,8 @@ function calcMaterial() {
 function render() {
   boardEl.innerHTML = '';
   boardEl.classList.toggle('board-chess', gameVariant === 'chess');
-  const inCheckSide = isInCheck(board, turn) ? turn : null;
+  const rawInCheck = isInCheck(board, turn) ? turn : null;
+  const inCheckSide = rawInCheck && (!isBluffActive() || royalRevealed[rawInCheck]) ? rawInCheck : null;
   const royalPos = inCheckSide ? findRoyal(board, inCheckSide) : null;
   const checkingAttackers = inCheckSide && isDeathmatchActive() ? findCheckingPieces(board, inCheckSide) : [];
   const isFlipped = isBoardFlipped();
@@ -1798,16 +1896,24 @@ function render() {
 
       const p = board[r][c];
       if (p) {
+        const isMyOwnRoyal = (p.type === 'K' || p.type === 'k') && p.side === mySide;
+        const hidePiece = isBluffActive() && !p.revealed && !isMyOwnRoyal;
         const pieceEl = document.createElement('div');
-        const isCrossedPawn = p.type === 'p' && (p.side === SIDE_XIANGQI ? r >= 5 : r <= 4);
-        pieceEl.className = `piece ${getPieceCssClass(p)}${isCrossedPawn ? ' crossed' : ''}`;
-        pieceEl.title = PIECE_META[p.type].name;
-        pieceEl.textContent = getPieceSymbol(p);
-        if (gameVariant === 'hybrid' && (p.type === 'Q' || p.type === 'B' || p.type === 'e')) {
-          const badge = document.createElement('span');
-          badge.className = 'piece-badge';
-          badge.textContent = '≤2';
-          pieceEl.appendChild(badge);
+        if (hidePiece) {
+          pieceEl.className = `piece ${getPieceCssClass(p)} bluff-hidden`;
+          pieceEl.title = p.side === mySide ? 'Quân ẩn của bạn (bấm để xem nước đi)' : 'Quân ẩn đối thủ';
+          pieceEl.textContent = '?';
+        } else {
+          const isCrossedPawn = p.type === 'p' && (p.side === SIDE_XIANGQI ? r >= 5 : r <= 4);
+          pieceEl.className = `piece ${getPieceCssClass(p)}${isCrossedPawn ? ' crossed' : ''}`;
+          pieceEl.title = PIECE_META[p.type].name;
+          pieceEl.textContent = getPieceSymbol(p);
+          if (gameVariant === 'hybrid' && (p.type === 'Q' || p.type === 'B' || p.type === 'e')) {
+            const badge = document.createElement('span');
+            badge.className = 'piece-badge';
+            badge.textContent = '≤2';
+            pieceEl.appendChild(badge);
+          }
         }
         cell.appendChild(pieceEl);
 
@@ -1879,9 +1985,10 @@ function render() {
   barXiangqiEl.style.width = `${(xScore / total) * 100}%`;
   barChessEl.style.width = `${(cScore / total) * 100}%`;
 
-  // Captured lists
-  capturedXiangqiEl.innerHTML = captured.xiangqi.map((t) => `<span>${PIECE_META[t].symbol}</span>`).join('') || '<span style="color:#657086;font-size:0.78rem">Chưa có</span>';
-  capturedChessEl.innerHTML = captured.chess.map((t) => `<span>${PIECE_META[t].symbol}</span>`).join('') || '<span style="color:#657086;font-size:0.78rem">Chưa có</span>';
+  // Captured lists (trong Cờ Bịp giấu mặt quân đã mất cho đến khi hết ván)
+  const hideCap = isBluffActive() && !gameOver;
+  capturedXiangqiEl.innerHTML = captured.xiangqi.map((t) => `<span>${hideCap ? '❓' : PIECE_META[t].symbol}</span>`).join('') || '<span style="color:#657086;font-size:0.78rem">Chưa có</span>';
+  capturedChessEl.innerHTML = captured.chess.map((t) => `<span>${hideCap ? '❓' : PIECE_META[t].symbol}</span>`).join('') || '<span style="color:#657086;font-size:0.78rem">Chưa có</span>';
 
   // Move history
   moveHistoryEl.innerHTML = '';
@@ -1923,7 +2030,11 @@ btnUndo.addEventListener('click', () => {
 btnReset.addEventListener('click', () => {
   initGame();
   if (gameMode === 'online' && conn && conn.open) {
-    conn.send({ type: 'reset' });
+    if (isBluffActive()) {
+      conn.send({ type: 'bluff_reset', board });
+    } else {
+      conn.send({ type: 'reset' });
+    }
   }
 });
 
@@ -2109,6 +2220,9 @@ function checkNegotiationAgreement() {
     mySide = myPref;
     sidesAgreed = true;
     initGame();
+    if (isHost && isBluffActive() && conn && conn.open) {
+      conn.send({ type: 'bluff_reset', board });
+    }
   }
   updateNegotiationUI();
   render();
@@ -2120,6 +2234,9 @@ function applyRandomSides(hostSide) {
   oppPref = mySide === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS;
   sidesAgreed = true;
   initGame();
+  if (isHost && isBluffActive() && conn && conn.open) {
+    conn.send({ type: 'bluff_reset', board });
+  }
   updateNegotiationUI();
 }
 
@@ -2151,6 +2268,8 @@ function setupConnection(connection) {
       executeMove(data.fromR, data.fromC, data.toR, data.toC, data.promoChoice || null, true);
     } else if (data.type === 'reset') {
       initGame();
+    } else if (data.type === 'bluff_reset' && Array.isArray(data.board)) {
+      initGame(data.board);
     } else if (data.type === 'pick_side') {
       oppPref = data.side;
       checkNegotiationAgreement();
@@ -2159,10 +2278,11 @@ function setupConnection(connection) {
     } else if (data.type === 'renegotiate') {
       resetNegotiation();
     } else if (data.type === 'variant_config') {
-      onlineMap = data.map === 'deathmatch' ? 'deathmatch' : 'classic';
+      onlineMap = ['deathmatch', 'bluff'].includes(data.map) ? data.map : 'classic';
       setVariant(data.variant, true);
     } else if (data.type === 'map_config') {
-      onlineMap = data.map === 'deathmatch' ? 'deathmatch' : 'classic';
+      onlineMap = ['deathmatch', 'bluff'].includes(data.map) ? data.map : 'classic';
+      initGame();
       updateMapCardsUI();
       updateDeathmatchHUD();
       render();
@@ -2197,9 +2317,15 @@ function setupConnection(connection) {
 
 function selectOnlineMap(mapType) {
   if (onlineConnected && !isHost) return;
-  onlineMap = mapType === 'deathmatch' ? 'deathmatch' : 'classic';
+  onlineMap = ['deathmatch', 'bluff'].includes(mapType) ? mapType : 'classic';
   if (onlineConnected && isHost && conn && conn.open) {
     conn.send({ type: 'map_config', map: onlineMap });
+    if (onlineMap === 'bluff') {
+      initGame();
+      conn.send({ type: 'bluff_reset', board });
+    }
+  } else {
+    initGame();
   }
   updateMapCardsUI();
   updateDeathmatchHUD();
@@ -2208,6 +2334,7 @@ function selectOnlineMap(mapType) {
 
 btnMapClassic.addEventListener('click', () => selectOnlineMap('classic'));
 btnMapDeathmatch.addEventListener('click', () => selectOnlineMap('deathmatch'));
+if (btnMapBluff) btnMapBluff.addEventListener('click', () => selectOnlineMap('bluff'));
 
 btnMindRead.addEventListener('click', () => {
   if (!isDeathmatchActive() || !onlineConnected || !sidesAgreed || gameOver) return;
