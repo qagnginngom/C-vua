@@ -40,23 +40,23 @@ function sideShortName(side) {
 }
 
 const PIECE_META = {
-  // Chess pieces
+  // Chess pieces (Hybrid balanced values -> tổng đầu trận = 36.0)
   K: { name: 'Vua', symbol: '♔', value: 1000, side: SIDE_CHESS },
   Q: { name: 'Hậu (chéo ≤2, thẳng 1)', symbol: '♕', value: 4.5, side: SIDE_CHESS },
-  R: { name: 'Xe Vua', symbol: '♖', value: 5, side: SIDE_CHESS },
+  R: { name: 'Xe Vua', symbol: '♖', value: 5.5, side: SIDE_CHESS },
   B: { name: 'Tượng Vua (≤2 ô)', symbol: '♗', value: 2.5, side: SIDE_CHESS },
-  N: { name: 'Mã Vua', symbol: '♘', value: 3, side: SIDE_CHESS },
-  G: { name: 'Cận Vệ', symbol: '⛨', value: 2.5, side: SIDE_CHESS },
-  P: { name: 'Tốt Vua', symbol: '♙', value: 1, side: SIDE_CHESS },
+  N: { name: 'Mã Vua', symbol: '♘', value: 4.0, side: SIDE_CHESS },
+  G: { name: 'Cận Vệ', symbol: '⛨', value: 3.0, side: SIDE_CHESS },
+  P: { name: 'Tốt Vua', symbol: '♙', value: 1.4, side: SIDE_CHESS },
 
-  // Xiangqi pieces
+  // Xiangqi pieces (Hybrid balanced values -> tổng đầu trận = 36.0)
   k: { name: 'Tướng', symbol: '帥', value: 1000, side: SIDE_XIANGQI },
-  a: { name: 'Sĩ', symbol: '仕', value: 2, side: SIDE_XIANGQI },
-  e: { name: 'Tượng Đỏ (≤2 ô)', symbol: '相', value: 2.8, side: SIDE_XIANGQI },
-  h: { name: 'Mã Đỏ', symbol: '馬', value: 3.5, side: SIDE_XIANGQI },
-  r: { name: 'Xe Đỏ', symbol: '車', value: 5, side: SIDE_XIANGQI },
+  a: { name: 'Sĩ', symbol: '仕', value: 1.0, side: SIDE_XIANGQI },
+  e: { name: 'Tượng Đỏ (≤2 ô)', symbol: '相', value: 2.0, side: SIDE_XIANGQI },
+  h: { name: 'Mã Đỏ', symbol: '馬', value: 3.0, side: SIDE_XIANGQI },
+  r: { name: 'Xe Đỏ', symbol: '車', value: 5.0, side: SIDE_XIANGQI },
   c: { name: 'Pháo', symbol: '炮', value: 4.5, side: SIDE_XIANGQI },
-  p: { name: 'Tốt Đỏ', symbol: '兵', value: 1.2, side: SIDE_XIANGQI },
+  p: { name: 'Tốt Đỏ', symbol: '兵', value: 1.0, side: SIDE_XIANGQI },
 };
 
 let board = [];
@@ -1719,6 +1719,9 @@ function onCellClick(r, c) {
   }
 }
 
+const PURE_CHESS_VAL = { Q: 9, R: 5, B: 3.3, N: 3.2, P: 1 };
+const PURE_XQ_VAL = { r: 9, c: 4.5, h: 4, e: 2, a: 2, p: 1 };
+
 function calcMaterial() {
   let cScore = 0;
   let xScore = 0;
@@ -1726,8 +1729,11 @@ function calcMaterial() {
     for (let c = 0; c < COLS; c++) {
       const p = board[r][c];
       if (!p || p.type === 'K' || p.type === 'k') continue;
-      if (p.side === SIDE_CHESS) cScore += PIECE_META[p.type].value;
-      else xScore += PIECE_META[p.type].value;
+      let v = PIECE_META[p.type].value;
+      if (gameVariant === 'chess') v = PURE_CHESS_VAL[p.type] || v;
+      else if (gameVariant === 'xiangqi') v = PURE_XQ_VAL[p.type] || v;
+      if (p.side === SIDE_CHESS) cScore += v;
+      else xScore += v;
     }
   }
   return { cScore, xScore };

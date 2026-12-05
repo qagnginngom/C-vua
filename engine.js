@@ -78,8 +78,8 @@ function DTDQ_ENGINE_SOURCE() {
 
     VAL.fill(0);
     if (VARIANT === 'hybrid') {
-      VAL[2] = 450; VAL[3] = 520; VAL[4] = 250; VAL[5] = 315; VAL[6] = 260; VAL[7] = 100;
-      VAL[10] = 210; VAL[11] = 280; VAL[12] = 345; VAL[13] = 520; VAL[14] = 465; VAL[15] = 105;
+      VAL[2] = 450; VAL[3] = 550; VAL[4] = 250; VAL[5] = 400; VAL[6] = 300; VAL[7] = 140;
+      VAL[10] = 100; VAL[11] = 200; VAL[12] = 300; VAL[13] = 500; VAL[14] = 450; VAL[15] = 100;
     } else if (VARIANT === 'chess') {
       VAL[2] = 900; VAL[3] = 500; VAL[4] = 330; VAL[5] = 320; VAL[7] = 100;
       VAL[10] = 900; VAL[11] = 500; VAL[12] = 330; VAL[13] = 320; VAL[15] = 100;
