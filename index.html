@@ -44,6 +44,7 @@
         <button id="btn-rules" class="btn btn-secondary">📖 Luật chơi</button>
         <button id="btn-fullscreen" class="btn btn-secondary" title="Chế độ bàn cờ toàn màn hình">⛶ Full</button>
         <button id="btn-sound" class="btn btn-secondary" title="Bật/tắt âm thanh">🔊</button>
+        <button id="btn-report" class="btn btn-secondary" title="Bảng tổng hợp dữ liệu & gửi phản hồi">📊 Tổng hợp</button>
         <button id="btn-check-update" class="btn btn-secondary" title="Kiểm tra phiên bản mới">🔄 Cập nhật</button>
       </div>
     </header>
@@ -157,9 +158,13 @@
 
       <div class="ai-row">
         <div class="ai-group">
-          <label class="ai-toggle"><input type="checkbox" id="chk-gemini" /> Gemini cố vấn (Bước 3+)</label>
+          <label class="ai-toggle"><input type="checkbox" id="chk-gemini" /> Gemini phân tích sau trận (tiết kiệm token)</label>
           <input id="input-gemini-key" type="password" class="room-input key-input" placeholder="Dán Gemini API key" autocomplete="off" />
-          <input id="input-gemini-model" type="text" class="room-input key-input model-input" value="gemini-2.5-flash" title="Tên model Gemini" />
+          <select id="input-gemini-model" class="ai-select" title="Chọn model Flash-Lite">
+            <option value="gemini-flash-lite-latest">Flash-Lite (Mới nhất)</option>
+            <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite</option>
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
+          </select>
           <button id="btn-save-gemini" class="btn btn-secondary btn-sm">Lưu</button>
           <button id="btn-clear-gemini" class="btn btn-secondary btn-sm" title="Xoá key khỏi trình duyệt">Xoá key</button>
         </div>
@@ -252,7 +257,7 @@
       <!-- Right Panel: Move History & Quick Tips -->
       <aside class="side-panel right-panel">
         <div class="card ai-comment-card hidden" id="ai-comment-card">
-          <div class="card-title">🧠 Máy bình luận</div>
+          <div class="card-title">🧠 Máy bình luận &amp; Đánh giá cân bằng</div>
           <div id="ai-comment" class="ai-comment">Chưa có nước đi.</div>
         </div>
 
@@ -264,10 +269,11 @@
         <div class="card tips-card">
           <div class="card-title">Điểm cân bằng đặc biệt</div>
           <ul class="tips-list">
-            <li><strong>16 vs 16:</strong> Cờ Vua có 7 Tốt + 1 Cận Vệ; Cờ Tướng đủ 16 quân.</li>
+            <li><strong>13 vs 16:</strong> Cờ Vua còn 5 Tốt &amp; 1 Tịnh (13 quân); Cờ Tướng đủ 16 quân.</li>
             <li><strong>Cờ Tướng đi trước:</strong> Phe Đỏ có lợi thế tiên thủ.</li>
-            <li><strong>Hậu (♕) &amp; Tượng/Tịnh (♗):</strong> Giới hạn đi tối đa <strong>4 ô</strong> mỗi nước.</li>
-            <li><strong>Tượng Đỏ (相):</strong> Được phép <strong>qua Sông</strong> hỗ trợ tấn công.</li>
+            <li><strong>Hậu (♕):</strong> Đi chéo tối đa <strong>2 ô</strong>, đi ngang/dọc <strong>1 ô</strong>.</li>
+            <li><strong>Tịnh (♗) &amp; Tốt (♙):</strong> Tịnh đi chéo tối đa 2 ô; Tốt chỉ đi 1 ô mỗi nước.</li>
+            <li><strong>Tượng Đỏ (相):</strong> Đi chéo &amp; ăn quân tối đa <strong>2 ô</strong> như Tịnh Trắng (qua sông tự do).</li>
             <li><strong>Pháo (炮):</strong> Dùng được <strong>quân cả 2 phe</strong> làm ngòi bắn!</li>
             <li><strong>Lộ mặt Vua/Tướng:</strong> Hai Vua/Tướng không được nhìn thẳng mặt nhau trên cùng cột dọc.</li>
           </ul>
@@ -353,21 +359,22 @@
         <h3>1. Bàn cờ &amp; Mục tiêu</h3>
         <p>Bàn cờ gồm <strong>9 cột × 10 hàng</strong>, đánh trong các <strong>ô vuông</strong>. <strong>Phe Cờ Tướng (Đỏ) đi trước.</strong> Ở giữa là <strong>Sông</strong> (ngăn cách hàng 5 và 6). Phía Cờ Tướng có <strong>Cung 3×3</strong>. Mục tiêu là <strong>Chiếu bí</strong> Vua/Tướng của đối phương.</p>
 
-        <h3>2. Phe Cờ Vua (Trắng — Ở dưới, 16 quân)</h3>
+        <h3>2. Phe Cờ Vua (Trắng — Ở dưới, 13 quân)</h3>
         <ul>
           <li><strong>Vua (♔):</strong> Đi 1 ô mọi hướng. Không được đối mặt trực tiếp với Tướng Đỏ trên cùng cột dọc.</li>
-          <li><strong>Hậu (♕):</strong> Đi thẳng hoặc chéo, nhưng <strong>tối đa 4 ô</strong> mỗi nước để cân bằng.</li>
+          <li><strong>Hậu (♕):</strong> Đi chéo tối đa <strong>2 ô</strong>, đi ngang/dọc chỉ được <strong>1 ô</strong> để cân bằng.</li>
           <li><strong>Xe (♖):</strong> Đi thẳng/ngang không giới hạn.</li>
-          <li><strong>Tượng / Tịnh (♗):</strong> Đi chéo <strong>tối đa 4 ô</strong> mỗi nước.</li>
+          <li><strong>Tượng / Tịnh (♗ — 1 quân):</strong> Đi chéo <strong>tối đa 2 ô</strong> mỗi nước (đã bỏ Tịnh cánh phải cạnh Cận Vệ).</li>
           <li><strong>Mã (♘):</strong> Đi chữ L, nhảy qua quân bình thường.</li>
-          <li><strong>Cận Vệ (⛨):</strong> Đứng cạnh Vua ở hàng cuối, đi 1 ô mọi hướng (bảo vệ cánh phải và bù đối xứng 9 cột).</li>
-          <li><strong>Tốt (♙ — 7 quân):</strong> Đi thẳng 1 ô (hàng đầu được đi 2 ô), ăn chéo 1 ô. Xuống hàng cuối phong thành <strong>Xe, Mã hoặc Tượng</strong> (không phong Hậu).</li>
+          <li><strong>Cận Vệ (⛨):</strong> Đi 1 ô mọi hướng tự do trên toàn bàn cờ (không bị giới hạn vùng).</li>
+          <li><strong>Tốt (♙ — 5 quân):</strong> Xếp ở các cột A, C, E, F, I. Chỉ đi thẳng <strong>1 ô</strong> mỗi nước (không được nhảy 2 ô), ăn chéo 1 ô. Xuống hàng cuối phong thành <strong>Xe, Mã hoặc Tượng</strong> (không phong Hậu).</li>
         </ul>
 
         <h3>3. Phe Cờ Tướng (Đỏ — Ở trên, 16 quân)</h3>
         <ul>
-          <li><strong>Tướng (帥) &amp; Sĩ (仕):</strong> Chỉ đi trong Cung 3×3 (Tướng đi thẳng/ngang 1 ô, Sĩ đi chéo 1 ô).</li>
-          <li><strong>Tượng (相):</strong> Đi chéo đúng 2 ô (vẫn bị cản mắt Tượng), nhưng <strong>được phép qua Sông</strong>!</li>
+          <li><strong>Tướng (帥):</strong> Đi trong Cung <strong>3×3</strong> chuẩn (<strong>1 ô mọi hướng, kể cả đi chéo</strong>).</li>
+          <li><strong>Sĩ (仕):</strong> Đi chéo 1 ô trong vùng mở rộng <strong>5×3</strong> (cột C–G, 3 hàng trên).</li>
+          <li><strong>Tượng (相):</strong> Đi chéo &amp; ăn quân tối đa <strong>2 ô</strong> giống Tịnh Trắng (không bị cản mắt Tượng, được qua sông tự do).</li>
           <li><strong>Mã (馬):</strong> Đi chữ L, vẫn bị cản chân nếu có quân đứng ngay sát theo hướng đi.</li>
           <li><strong>Xe (車):</strong> Đi thẳng/ngang không giới hạn.</li>
           <li><strong>Pháo (炮):</strong> Đi như Xe, ăn quân bằng cách nhảy qua đúng <strong>1 quân ngòi của bất kỳ phe nào</strong>.</li>
@@ -387,6 +394,58 @@
             </ul>
           </li>
         </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report & Balance Summary Modal -->
+  <div id="report-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content report-content">
+      <div class="modal-header">
+        <h2>📊 Tổng Hợp Dữ Liệu &amp; Gửi Về Máy Chủ</h2>
+        <button id="btn-close-report" class="btn-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="report-body">
+        <div class="report-stats" id="report-stats"></div>
+
+        <div class="report-section">
+          <div class="card-title">Nhật ký các ván &amp; Đánh giá AI gần nhất</div>
+          <div id="report-table-wrap" class="report-table-wrap">
+            <table class="report-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Thể loại</th>
+                  <th>Thắng</th>
+                  <th>Nước</th>
+                  <th>Đánh giá / Đề xuất Gemini</th>
+                </tr>
+              </thead>
+              <tbody id="report-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="report-section">
+          <label for="input-report-note" class="report-label">Ghi chú / Phản hồi thêm của bạn:</label>
+          <textarea id="input-report-note" class="report-textarea" rows="2" placeholder="Ví dụ: Thấy Pháo hơi yếu ở giữa trận, cần tăng..."></textarea>
+        </div>
+
+        <div class="report-section">
+          <label for="input-webhook-url" class="report-label">Link máy chủ nhận (Discord Webhook / Formspree / Google Script):</label>
+          <div class="webhook-row">
+            <input id="input-webhook-url" type="url" class="room-input webhook-input" placeholder="https://discord.com/api/webhooks/..." />
+            <button id="btn-save-webhook" class="btn btn-secondary btn-sm">Lưu link</button>
+          </div>
+        </div>
+
+        <div class="report-actions">
+          <button id="btn-send-report" class="btn btn-primary">📤 Gửi về máy chủ</button>
+          <button id="btn-copy-report" class="btn btn-secondary">📋 Copy báo cáo</button>
+          <button id="btn-download-report" class="btn btn-secondary">💾 Tải file .txt</button>
+          <button id="btn-clear-reports" class="btn btn-secondary">🗑️ Xoá nhật ký</button>
+        </div>
+        <div id="report-status" class="online-status"></div>
       </div>
     </div>
   </div>

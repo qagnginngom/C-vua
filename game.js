@@ -2,6 +2,8 @@
 const APP_VERSION = '4.0.0';
 // Dán link raw tới file version.json của bạn (ví dụ trên GitHub/Gist) để bản tải offline tự kiểm tra khi có mạng:
 const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/qagnginngom/C-vua/refs/heads/main/version.json';
+// Dán link Discord Webhook / Formspree / Google Apps Script của bạn vào đây để nhận báo cáo mặc định:
+const DEFAULT_WEBHOOK_URL = '';
 
 let ROWS = 10;
 let COLS = 9;
@@ -40,9 +42,9 @@ function sideShortName(side) {
 const PIECE_META = {
   // Chess pieces
   K: { name: 'Vua', symbol: '♔', value: 1000, side: SIDE_CHESS },
-  Q: { name: 'Hậu (≤4 ô)', symbol: '♕', value: 7.5, side: SIDE_CHESS },
+  Q: { name: 'Hậu (chéo ≤2, thẳng 1)', symbol: '♕', value: 4.5, side: SIDE_CHESS },
   R: { name: 'Xe Vua', symbol: '♖', value: 5, side: SIDE_CHESS },
-  B: { name: 'Tượng Vua (≤4 ô)', symbol: '♗', value: 3.2, side: SIDE_CHESS },
+  B: { name: 'Tượng Vua (≤2 ô)', symbol: '♗', value: 2.5, side: SIDE_CHESS },
   N: { name: 'Mã Vua', symbol: '♘', value: 3, side: SIDE_CHESS },
   G: { name: 'Cận Vệ', symbol: '⛨', value: 2.5, side: SIDE_CHESS },
   P: { name: 'Tốt Vua', symbol: '♙', value: 1, side: SIDE_CHESS },
@@ -50,7 +52,7 @@ const PIECE_META = {
   // Xiangqi pieces
   k: { name: 'Tướng', symbol: '帥', value: 1000, side: SIDE_XIANGQI },
   a: { name: 'Sĩ', symbol: '仕', value: 2, side: SIDE_XIANGQI },
-  e: { name: 'Tượng Đỏ', symbol: '相', value: 2.5, side: SIDE_XIANGQI },
+  e: { name: 'Tượng Đỏ (≤2 ô)', symbol: '相', value: 2.8, side: SIDE_XIANGQI },
   h: { name: 'Mã Đỏ', symbol: '馬', value: 3.5, side: SIDE_XIANGQI },
   r: { name: 'Xe Đỏ', symbol: '車', value: 5, side: SIDE_XIANGQI },
   c: { name: 'Pháo', symbol: '炮', value: 4.5, side: SIDE_XIANGQI },
@@ -198,11 +200,11 @@ function createInitialBoard() {
     b[3][col] = { type: 'p', side: SIDE_XIANGQI };
   });
 
-  const cBack = ['R', 'N', 'Q', 'B', 'K', 'G', 'B', 'N', 'R'];
+  const cBack = ['R', 'N', 'Q', 'B', 'K', 'G', null, 'N', 'R'];
   cBack.forEach((type, col) => {
-    b[9][col] = { type, side: SIDE_CHESS };
+    if (type) b[9][col] = { type, side: SIDE_CHESS };
   });
-  [1, 2, 3, 4, 5, 6, 7].forEach((col) => {
+  [0, 2, 4, 5, 8].forEach((col) => {
     b[8][col] = { type: 'P', side: SIDE_CHESS };
   });
 
@@ -712,6 +714,17 @@ function inPalaceForSide(r, c, side) {
   return gameVariant === 'xiangqi' && r >= 7 && r <= 9 && c >= 3 && c <= 5;
 }
 
+function inAdvisorZone(r, c, side) {
+  if (side === SIDE_XIANGQI && gameVariant === 'hybrid') {
+    return r >= 0 && r <= 2 && c >= 2 && c <= 6;
+  }
+  return inPalaceForSide(r, c, side);
+}
+
+function inGuardZone(r, c) {
+  return r >= 8 && r <= 9 && c >= 3 && c <= 5;
+}
+
 // Generate pseudo-legal moves (without self-check filtering)
 function getPseudoMoves(b, r, c) {
   const piece = b[r][c];
@@ -760,14 +773,19 @@ function getPseudoMoves(b, r, c) {
       for (const [dr, dc] of all8) addIfValid(r + dr, c + dc);
       break;
     case 'Q':
-      slide(all8, gameVariant === 'chess' ? 10 : 4);
+      if (gameVariant === 'chess') {
+        slide(all8, 10);
+      } else {
+        slide(diag, 2);
+        slide(ortho, 1);
+      }
       break;
     case 'R':
     case 'r':
       slide(ortho, 10);
       break;
     case 'B':
-      slide(diag, gameVariant === 'chess' ? 10 : 4);
+      slide(diag, gameVariant === 'chess' ? 10 : 2);
       break;
     case 'N': {
       const jumps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
@@ -776,10 +794,10 @@ function getPseudoMoves(b, r, c) {
     }
     case 'P': {
       const dir = side === SIDE_CHESS ? -1 : 1;
-      const startRow = gameVariant === 'chess' ? (side === SIDE_CHESS ? 6 : 1) : 8;
+      const canDouble = gameVariant === 'chess' && r === (side === SIDE_CHESS ? 6 : 1);
       if (inBounds(r + dir, c) && !isCellStormLocked(r + dir, c) && !b[r + dir][c]) {
         moves.push({ r: r + dir, c });
-        if (r === startRow && !isCellStormLocked(r + dir * 2, c) && !b[r + dir * 2][c]) {
+        if (canDouble && !isCellStormLocked(r + dir * 2, c) && !b[r + dir * 2][c]) {
           moves.push({ r: r + dir * 2, c });
         }
       }
@@ -790,31 +808,36 @@ function getPseudoMoves(b, r, c) {
     }
 
     // --- XIANGQI ---
-    case 'k':
-      for (const [dr, dc] of ortho) {
+    case 'k': {
+      const kDirs = gameVariant === 'hybrid' ? all8 : ortho;
+      for (const [dr, dc] of kDirs) {
         if (inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
       }
       break;
+    }
     case 'a':
       for (const [dr, dc] of diag) {
-        if (inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
+        if (inAdvisorZone(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
       }
       if (isDeathmatchActive()) {
         for (const [dr, dc] of [[0, -1], [0, 1]]) {
-          if (inPalaceForSide(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
+          if (inAdvisorZone(r + dr, c + dc, side)) addIfValid(r + dr, c + dc);
         }
       }
       break;
     case 'e':
-      // Elephant: 2 steps diag, blocked if middle square occupied; pure Xiangqi stays on own half
-      for (const [dr, dc] of diag) {
-        const mr = r + dr;
-        const mc = c + dc;
-        const nr = r + dr * 2;
-        const nc = c + dc * 2;
-        if (gameVariant === 'xiangqi' && (side === SIDE_XIANGQI ? nr > 4 : nr < 5)) continue;
-        if (inBounds(nr, nc) && !b[mr][mc]) {
-          addIfValid(nr, nc);
+      if (gameVariant === 'hybrid') {
+        slide(diag, 2);
+      } else {
+        for (const [dr, dc] of diag) {
+          const mr = r + dr;
+          const mc = c + dc;
+          const nr = r + dr * 2;
+          const nc = c + dc * 2;
+          if (side === SIDE_XIANGQI ? nr > 4 : nr < 5) continue;
+          if (inBounds(nr, nc) && !b[mr][mc]) {
+            addIfValid(nr, nc);
+          }
         }
       }
       break;
@@ -1074,12 +1097,23 @@ function finishTurn() {
   render();
 
   if (gameOver) {
-    if (gameMode === 'aivai' && aivaiRunning && chkAivaiAuto.checked) {
-      const reqId = aiRequestId;
-      setTimeout(() => {
-        if (reqId === aiRequestId && gameMode === 'aivai' && aivaiRunning) initGame();
-      }, 1500);
-    }
+    const entry = recordMatchReportEntry();
+    const shouldAnalyze = geminiEnabled && !!geminiKey && (gameMode === 'ai' || gameMode === 'aivai');
+    const reqId = aiRequestId;
+    (async () => {
+      if (shouldAnalyze) {
+        const aiText = await analyzeMatchWithGemini();
+        if (aiText && entry) {
+          entry.geminiNote = aiText;
+          saveMatchReports();
+        }
+      }
+      if (reqId === aiRequestId && gameMode === 'aivai' && aivaiRunning && chkAivaiAuto.checked) {
+        setTimeout(() => {
+          if (reqId === aiRequestId && gameMode === 'aivai' && aivaiRunning) initGame();
+        }, 1400);
+      }
+    })();
     return;
   }
 
@@ -1241,7 +1275,10 @@ function loadAISettings() {
   aiSide = lsGet('dtdq_ai_side', SIDE_XIANGQI) === SIDE_CHESS ? SIDE_CHESS : SIDE_XIANGQI;
   const savedKey = lsGet('dtdq_gemini_key', null);
   geminiKey = savedKey === null ? DEFAULT_GEMINI_KEY : savedKey;
-  geminiModel = lsGet('dtdq_gemini_model', 'gemini-2.5-flash');
+  const ALLOWED_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'];
+  const savedModel = lsGet('dtdq_gemini_model', 'gemini-flash-lite-latest');
+  geminiModel = ALLOWED_MODELS.includes(savedModel) ? savedModel : 'gemini-flash-lite-latest';
+  lsSet('dtdq_gemini_model', geminiModel);
   geminiEnabled = lsGet('dtdq_gemini_on', '0') === '1';
   geminiTokens = parseInt(lsGet('dtdq_gemini_tokens', '0'), 10) || 0;
 
@@ -1274,11 +1311,9 @@ function updateAILevelDesc() {
 
 function updateGeminiStatus(extra = '', state = '') {
   let base;
-  const activeIdx = gameMode === 'aivai' ? Math.max(aiRedLevelIdx, aiWhiteLevelIdx) : aiLevelIdx;
   if (!geminiEnabled) base = 'Gemini: tắt';
   else if (!geminiKey) base = 'Gemini: chưa có key';
-  else if (activeIdx < GEMINI_MIN_LEVEL) base = 'Gemini: chỉ dùng từ Bước 3';
-  else base = 'Gemini: bật';
+  else base = 'Gemini: bật (phân tích cuối trận)';
   geminiStatusEl.textContent = `${base}${extra ? ' • ' + extra : ''} • Tokens đã dùng: ${geminiTokens}`;
   geminiStatusEl.className = `online-status ${state}`.trim();
 }
@@ -1427,46 +1462,36 @@ function moveLabel(m) {
   return `${sym} ${formatCoord(m.fromR, m.fromC)}→${formatCoord(m.toR, m.toC)}${promo}`;
 }
 
-const GEMINI_SYSTEM =
-  'Cờ lai 9x10: Phe Cờ Tướng (Đỏ) đi trước. chữ HOA=Cờ Vua (Trắng, dưới): K Vua,Q Hậu(tối đa 4 ô),R Xe,B Tượng(tối đa 4 ô),N Mã,G Cận vệ(1 ô mọi hướng),P Tốt. ' +
-  'chữ thường=Cờ Tướng (Đỏ, trên): k Tướng,a Sĩ,e Tượng(được qua sông),h Mã(bị cản chân),r Xe,c Pháo(ngòi quân bất kỳ),p Tốt. ' +
-  '"."=trống. Vua/Tướng không được đối mặt cùng cột. Các nước ứng viên đã hợp lệ, số trong ngoặc là đánh giá của engine. ' +
-  'Chọn 1 nước tốt nhất về chiến lược. Chỉ trả JSON: {"i":số_thứ_tự,"c":"nhận xét ≤12 từ tiếng Việt"}';
+const GEMINI_BALANCE_SYSTEM =
+  'Bạn là chuyên gia cân bằng game Cờ Lai 9x10 (Cờ Tướng Đỏ 16 quân đi trước vs Cờ Vua Trắng 13 quân — 5 Tốt, bỏ 1 Tịnh cánh phải; Hậu & Tịnh tối đa 2 ô; Tượng Đỏ qua sông; Pháo dùng ngòi 2 phe). ' +
+  'Dựa vào kết quả ván vừa xong, hãy trả lời cực ngắn (tối đa 3 dòng tiếng Việt, không markdown): ' +
+  '1) Nguyên nhân chính thắng/thua; 2) Đề xuất 1 chỉnh sửa Buff/Nerf cụ thể để 2 bên cân 50-50.';
 
-async function askGemini(cands, sideNum) {
-  const boardStr = boardToText(board);
-  const candText = cands
-    .map((m, i) => {
-      const p = board[m.fromR][m.fromC];
-      const promo = m.promo ? `=${CODE_TYPE[m.promo]}` : '';
-      return `${i}) ${p.type} ${formatCoord(m.fromR, m.fromC)}-${formatCoord(m.toR, m.toC)}${promo} (${(m.s / 100).toFixed(1)})`;
-    })
-    .join('\n');
-  const prompt = `Bên đi: ${sideNum === 0 ? 'Trắng' : 'Đỏ'}\n${boardStr}\nỨng viên:\n${candText}`;
-
-  // Cùng thế cờ + cùng ứng viên => dùng lại kết quả, không gọi API lần nữa
-  const cacheKey = `${sideNum}|${boardStr}|${candText}`;
-  if (geminiCache.has(cacheKey)) {
-    updateGeminiStatus('dùng lại kết quả cũ (0 token)', 'connected');
-    return geminiCache.get(cacheKey);
-  }
+async function analyzeMatchWithGemini() {
+  if (!geminiEnabled || !geminiKey) return;
+  const { cScore, xScore } = calcMaterial();
+  const winnerLabel = gameResult === 'draw' ? 'Hòa' : sideShortName(gameResult);
+  const tailMoves = history.slice(-6).map((h) => h.notation).join(', ');
+  const prompt =
+    `Thể loại:${gameVariant}|Thắng:${winnerLabel}|Tổng nước:${history.length}|` +
+    `Quân còn Đỏ/Đen:${xScore.toFixed(1)} vs Trắng/Đỏ:${cScore.toFixed(1)}|` +
+    `Tỉ số:${scoreboard.xiangqi}-${scoreboard.draw}-${scoreboard.chess}|6 nước cuối:${tailMoves}`;
 
   const body = {
-    systemInstruction: { parts: [{ text: GEMINI_SYSTEM }] },
+    systemInstruction: { parts: [{ text: GEMINI_BALANCE_SYSTEM }] },
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 80,
-      responseMimeType: 'application/json',
+      temperature: 0.3,
+      maxOutputTokens: 160,
       thinkingConfig: { thinkingBudget: 0 },
     },
   };
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`;
+  const MODELS_FALLBACK = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'];
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 9000);
-  const call = () =>
-    fetch(url, {
+  const call = (modelId) =>
+    fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
       body: JSON.stringify(body),
@@ -1474,39 +1499,49 @@ async function askGemini(cands, sideNum) {
     });
 
   try {
-    updateGeminiStatus('đang hỏi...');
-    let res = await call();
+    updateGeminiStatus('đang phân tích ván...');
+    let res = await call(geminiModel);
     if (res.status === 400 && body.generationConfig.thinkingConfig) {
-      // Một số model không hỗ trợ tắt "thinking" → thử lại không có tuỳ chọn này
       delete body.generationConfig.thinkingConfig;
-      res = await call();
+      res = await call(geminiModel);
+    }
+    if (res.status === 404) {
+      for (const alt of MODELS_FALLBACK) {
+        if (alt === geminiModel) continue;
+        res = await call(alt);
+        if (res.ok) {
+          geminiModel = alt;
+          inputGeminiModel.value = alt;
+          lsSet('dtdq_gemini_model', alt);
+          break;
+        }
+      }
     }
     if (!res.ok) {
-      const hint = res.status === 401 || res.status === 403 ? 'key sai/hết hạn' : res.status === 429 ? 'hết hạn mức' : `lỗi ${res.status}`;
-      updateGeminiStatus(`${hint} — dùng engine`, 'error');
-      return null;
+      let detail = '';
+      try {
+        const errJson = await res.json();
+        if (errJson && errJson.error && errJson.error.message) detail = ` (${errJson.error.message.slice(0, 50)})`;
+      } catch (e) { /* ignore */ }
+      updateGeminiStatus(`lỗi ${res.status}${detail}`, 'error');
+      return;
     }
+
     const data = await res.json();
     const used = (data.usageMetadata && data.usageMetadata.totalTokenCount) || 0;
     geminiTokens += used;
     lsSet('dtdq_gemini_tokens', String(geminiTokens));
 
     const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-    const text = parts.map((p) => p.text || '').join('');
-    const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    const i = Number(json.i);
-    if (!Number.isInteger(i) || i < 0 || i >= cands.length) {
-      updateGeminiStatus('trả lời không hợp lệ — dùng engine', 'error');
-      return null;
+    const text = parts.map((p) => p.text || '').join('').trim();
+    if (text) {
+      setAIComment(`📊 Đánh giá cân bằng (Gemini - ${used} tokens):\n${text}`);
+      updateGeminiStatus(`ván vừa xong +${used} tokens`, 'connected');
+      return text;
     }
-    const out = { i, c: String(json.c || '').slice(0, 120) };
-    geminiCache.set(cacheKey, out);
-    if (geminiCache.size > 300) geminiCache.delete(geminiCache.keys().next().value);
-    updateGeminiStatus(`lượt này ${used} tokens`, 'connected');
-    return out;
-  } catch (e) {
-    updateGeminiStatus(e.name === 'AbortError' ? 'quá lâu — dùng engine' : 'không kết nối được — dùng engine', 'error');
     return null;
+  } catch (e) {
+    updateGeminiStatus(e.name === 'AbortError' ? 'quá lâu' : 'không kết nối được', 'error');
   } finally {
     clearTimeout(timer);
   }
@@ -1542,8 +1577,7 @@ async function runAIMove(reqId) {
   const lvlIdx = currentAILevelIdx();
   const level = AI_LEVELS[lvlIdx];
   const sideNum = movingSide === SIDE_CHESS ? 0 : 1;
-  const useGemini = geminiEnabled && !!geminiKey && lvlIdx >= GEMINI_MIN_LEVEL;
-  const needMargin = level.noise || level.blunder || useGemini;
+  const needMargin = level.noise || level.blunder;
   const t0 = performance.now();
 
   // Gửi tối đa 16 thế cờ gần nhất để engine tránh lặp nước
@@ -1568,23 +1602,8 @@ async function runAIMove(reqId) {
     return;
   }
 
-  let chosen = pickMoveForLevel(result.moves, level);
-  let comment = `[${level.name}] độ sâu ${result.depth}, ${result.nodes.toLocaleString('vi-VN')} thế cờ, đánh giá ${fmtScore(result.moves[0].s)}`;
-
-  if (useGemini) {
-    const best = result.moves[0].s;
-    const cands = result.moves.filter((m) => m.s !== null && Math.abs(best) < 99000 && m.s >= best - level.margin).slice(0, 3);
-    if (cands.length >= 2) {
-      const g = await askGemini(cands, sideNum);
-      if (reqId !== aiRequestId) return;
-      if (g) {
-        chosen = cands[g.i];
-        if (g.c) comment = `[${level.name} + Gemini] ${g.c}`;
-      }
-    } else {
-      updateGeminiStatus('nước rõ ràng, không cần hỏi (0 token)');
-    }
-  }
+  const chosen = pickMoveForLevel(result.moves, level);
+  const comment = `[${level.name}] độ sâu ${result.depth}, ${result.nodes.toLocaleString('vi-VN')} thế cờ, đánh giá ${fmtScore(result.moves[0].s)}`;
 
   const minWait = gameMode === 'aivai' ? aivaiDelay() : 280;
   const elapsed = performance.now() - t0;
@@ -1721,10 +1740,10 @@ function render() {
         pieceEl.className = `piece ${getPieceCssClass(p)}${isCrossedPawn ? ' crossed' : ''}`;
         pieceEl.title = PIECE_META[p.type].name;
         pieceEl.textContent = getPieceSymbol(p);
-        if (gameVariant === 'hybrid' && (p.type === 'Q' || p.type === 'B')) {
+        if (gameVariant === 'hybrid' && (p.type === 'Q' || p.type === 'B' || p.type === 'e')) {
           const badge = document.createElement('span');
           badge.className = 'piece-badge';
-          badge.textContent = '≤4';
+          badge.textContent = '≤2';
           pieceEl.appendChild(badge);
         }
         cell.appendChild(pieceEl);
@@ -1921,10 +1940,15 @@ chkGemini.addEventListener('change', () => {
   updateGeminiStatus();
 });
 
+inputGeminiModel.addEventListener('change', () => {
+  geminiModel = inputGeminiModel.value.trim() || 'gemini-2.5-flash';
+  lsSet('dtdq_gemini_model', geminiModel);
+  updateGeminiStatus(`đã chọn ${geminiModel}`);
+});
+
 btnSaveGemini.addEventListener('click', () => {
   geminiKey = inputGeminiKey.value.trim();
-  geminiModel = inputGeminiModel.value.trim() || 'gemini-2.5-flash';
-  inputGeminiModel.value = geminiModel;
+  geminiModel = inputGeminiModel.value.trim() || 'gemini-flash-lite-latest';
   lsSet('dtdq_gemini_key', geminiKey);
   lsSet('dtdq_gemini_model', geminiModel);
   updateGeminiStatus(geminiKey ? 'đã lưu key' : 'chưa có key', geminiKey ? 'connected' : '');
@@ -2379,3 +2403,204 @@ async function checkForUpdates(manual = false) {
 }
 
 checkForUpdates(false);
+
+// ===================== Bảng Tổng Hợp Dữ Liệu & Gửi Về Máy Chủ =====================
+const btnReport = document.getElementById('btn-report');
+const reportModal = document.getElementById('report-modal');
+const btnCloseReport = document.getElementById('btn-close-report');
+const reportStatsEl = document.getElementById('report-stats');
+const reportTbodyEl = document.getElementById('report-tbody');
+const inputReportNote = document.getElementById('input-report-note');
+const inputWebhookUrl = document.getElementById('input-webhook-url');
+const btnSaveWebhook = document.getElementById('btn-save-webhook');
+const btnSendReport = document.getElementById('btn-send-report');
+const btnCopyReport = document.getElementById('btn-copy-report');
+const btnDownloadReport = document.getElementById('btn-download-report');
+const btnClearReports = document.getElementById('btn-clear-reports');
+const reportStatusEl = document.getElementById('report-status');
+
+let matchReports = [];
+try {
+  const raw = lsGet('dtdq_match_reports', '[]');
+  const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed)) matchReports = parsed;
+} catch (e) { /* ignore */ }
+
+let webhookUrl = lsGet('dtdq_webhook_url', DEFAULT_WEBHOOK_URL) || DEFAULT_WEBHOOK_URL;
+if (inputWebhookUrl) inputWebhookUrl.value = webhookUrl;
+
+function saveMatchReports() {
+  if (matchReports.length > 100) matchReports = matchReports.slice(-100);
+  lsSet('dtdq_match_reports', JSON.stringify(matchReports));
+}
+
+function recordMatchReportEntry() {
+  const { cScore, xScore } = calcMaterial();
+  const vName = gameVariant === 'chess' ? 'Cờ Vua' : gameVariant === 'xiangqi' ? 'Cờ Tướng' : 'Cờ Lai';
+  const entry = {
+    time: new Date().toLocaleString('vi-VN'),
+    variant: vName,
+    mode: gameMode,
+    winner: gameResult === 'draw' ? 'Hòa' : sideShortName(gameResult),
+    winnerSide: gameResult,
+    plies: history.length,
+    scoreDiff: `${xScore.toFixed(1)} vs ${cScore.toFixed(1)}`,
+    geminiNote: '',
+  };
+  matchReports.push(entry);
+  saveMatchReports();
+  return entry;
+}
+
+function setReportStatus(msg, state = '') {
+  if (!reportStatusEl) return;
+  reportStatusEl.textContent = msg;
+  reportStatusEl.className = `online-status ${state}`.trim();
+}
+
+function computeReportSummary() {
+  const total = matchReports.length;
+  const xWins = matchReports.filter((r) => r.winnerSide === SIDE_XIANGQI).length;
+  const cWins = matchReports.filter((r) => r.winnerSide === SIDE_CHESS).length;
+  const draws = matchReports.filter((r) => r.winnerSide === 'draw').length;
+  const avgPlies = total ? Math.round(matchReports.reduce((s, r) => s + (r.plies || 0), 0) / total) : 0;
+  return { total, xWins, cWins, draws, avgPlies };
+}
+
+function renderReportModal() {
+  if (!reportStatsEl || !reportTbodyEl) return;
+  const st = computeReportSummary();
+  const xPct = st.total ? ((st.xWins / st.total) * 100).toFixed(0) : 0;
+  const cPct = st.total ? ((st.cWins / st.total) * 100).toFixed(0) : 0;
+
+  reportStatsEl.innerHTML = `
+    <div class="report-stat-box"><div class="stat-k">Tổng số ván</div><div class="stat-v">${st.total}</div></div>
+    <div class="report-stat-box"><div class="stat-k xiangqi-text">Đỏ / Đen (Trên)</div><div class="stat-v xiangqi-text">${st.xWins} (${xPct}%)</div></div>
+    <div class="report-stat-box"><div class="stat-k chess-text">Trắng / Đỏ (Dưới)</div><div class="stat-v chess-text">${st.cWins} (${cPct}%)</div></div>
+    <div class="report-stat-box"><div class="stat-k">Hòa • TB nước</div><div class="stat-v">${st.draws} • ${st.avgPlies}</div></div>
+  `;
+
+  reportTbodyEl.innerHTML = '';
+  if (matchReports.length === 0) {
+    reportTbodyEl.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#9aa4b8;padding:16px">Chưa có ván nào hoàn thành. Hãy đánh (hoặc cho AI vs AI tự đánh) để thu thập dữ liệu!</td></tr>';
+    return;
+  }
+
+  [...matchReports].reverse().forEach((r, idx) => {
+    const tr = document.createElement('tr');
+    const num = matchReports.length - idx;
+    tr.innerHTML = `
+      <td>#${num}</td>
+      <td>${r.variant} (${r.mode})</td>
+      <td><strong>${r.winner}</strong></td>
+      <td>${r.plies}</td>
+      <td style="white-space:pre-line">${r.geminiNote || '<span style="color:#657086">—</span>'}</td>
+    `;
+    reportTbodyEl.appendChild(tr);
+  });
+}
+
+function buildPlainReportText() {
+  const st = computeReportSummary();
+  const note = (inputReportNote?.value || '').trim();
+  const lines = [
+    `=== BÁO CÁO CÂN BẰNG ĐÔNG TÂY ĐỐI QUYẾT (v${APP_VERSION}) ===`,
+    `Tổng ván: ${st.total} | Trên (Đỏ/Đen) thắng: ${st.xWins} | Dưới (Trắng/Đỏ) thắng: ${st.cWins} | Hòa: ${st.draws} | TB nước: ${st.avgPlies}`,
+    `Tỉ số hiện tại: ${scoreboard.xiangqi} - ${scoreboard.draw} - ${scoreboard.chess}`,
+  ];
+  if (note) lines.push(`Góp ý thêm: ${note}`);
+  lines.push('--- Chi tiết gần nhất ---');
+  matchReports.slice(-15).forEach((r, i) => {
+    lines.push(`${i + 1}. [${r.variant}/${r.mode}] Thắng: ${r.winner} (${r.plies} nước, còn ${r.scoreDiff})${r.geminiNote ? ' | AI: ' + r.geminiNote.replace(/\n+/g, ' ') : ''}`);
+  });
+  return lines.join('\n');
+}
+
+if (btnReport) {
+  btnReport.addEventListener('click', () => {
+    renderReportModal();
+    setReportStatus('');
+    reportModal.classList.remove('hidden');
+  });
+}
+if (btnCloseReport) btnCloseReport.addEventListener('click', () => reportModal.classList.add('hidden'));
+if (reportModal) {
+  reportModal.addEventListener('click', (e) => {
+    if (e.target === reportModal) reportModal.classList.add('hidden');
+  });
+}
+
+if (btnSaveWebhook) {
+  btnSaveWebhook.addEventListener('click', () => {
+    webhookUrl = (inputWebhookUrl.value || '').trim();
+    lsSet('dtdq_webhook_url', webhookUrl);
+    setReportStatus(webhookUrl ? 'Đã lưu link máy chủ!' : 'Đã xoá link máy chủ.', webhookUrl ? 'connected' : '');
+  });
+}
+
+if (btnCopyReport) {
+  btnCopyReport.addEventListener('click', () => {
+    navigator.clipboard?.writeText(buildPlainReportText()).then(() => {
+      setReportStatus('Đã copy toàn bộ báo cáo vào clipboard!', 'connected');
+    });
+  });
+}
+
+if (btnDownloadReport) {
+  btnDownloadReport.addEventListener('click', () => {
+    const blob = new Blob([buildPlainReportText()], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `bao-cao-co-lai-v${APP_VERSION}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    setReportStatus('Đã tải file báo cáo .txt!', 'connected');
+  });
+}
+
+if (btnClearReports) {
+  btnClearReports.addEventListener('click', () => {
+    matchReports = [];
+    saveMatchReports();
+    renderReportModal();
+    setReportStatus('Đã xoá nhật ký tổng hợp.');
+  });
+}
+
+if (btnSendReport) {
+  btnSendReport.addEventListener('click', async () => {
+    const url = (inputWebhookUrl?.value || '').trim() || webhookUrl;
+    if (!url) {
+      setReportStatus('Chưa có link máy chủ! Hãy dán Discord Webhook / Formspree vào ô trên.', 'error');
+      return;
+    }
+    const textReport = buildPlainReportText();
+    const isDiscord = url.includes('discord.com/api/webhooks') || url.includes('discordapp.com/api/webhooks');
+    const payload = isDiscord
+      ? { content: textReport.slice(0, 1950) }
+      : {
+          version: APP_VERSION,
+          summary: computeReportSummary(),
+          scoreboard,
+          note: (inputReportNote?.value || '').trim(),
+          reports: matchReports.slice(-20),
+          text: textReport,
+        };
+
+    setReportStatus('Đang gửi báo cáo về máy chủ...');
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        setReportStatus('✅ Đã gửi báo cáo về máy chủ thành công!', 'connected');
+      } else {
+        setReportStatus(`❌ Máy chủ trả về lỗi HTTP ${res.status}.`, 'error');
+      }
+    } catch (e) {
+      setReportStatus('❌ Không gửi được (kiểm tra mạng hoặc CORS của máy chủ nhận).', 'error');
+    }
+  });
+}

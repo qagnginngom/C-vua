@@ -59,6 +59,11 @@ function DTDQ_ENGINE_SOURCE() {
   const inB = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
   const inPalTop = (r, c) => r >= 0 && r <= 2 && c >= 3 && c <= 5;
   const inPalBot = (r, c) => r >= 7 && r <= 9 && c >= 3 && c <= 5;
+  const inAdvTop = (r, c) =>
+    VARIANT === 'hybrid'
+      ? (r >= 0 && r <= 2 && c >= 2 && c <= 6)
+      : (r >= 0 && r <= 2 && c >= 3 && c <= 5);
+  const inGuardZone = (r, c) => r >= 8 && r <= 9 && c >= 3 && c <= 5;
 
   function configureVariant(v) {
     const nv = v === 'chess' || v === 'xiangqi' ? v : 'hybrid';
@@ -73,8 +78,8 @@ function DTDQ_ENGINE_SOURCE() {
 
     VAL.fill(0);
     if (VARIANT === 'hybrid') {
-      VAL[2] = 760; VAL[3] = 520; VAL[4] = 330; VAL[5] = 315; VAL[6] = 260; VAL[7] = 100;
-      VAL[10] = 210; VAL[11] = 260; VAL[12] = 345; VAL[13] = 520; VAL[14] = 465; VAL[15] = 105;
+      VAL[2] = 450; VAL[3] = 520; VAL[4] = 250; VAL[5] = 315; VAL[6] = 260; VAL[7] = 100;
+      VAL[10] = 210; VAL[11] = 280; VAL[12] = 345; VAL[13] = 520; VAL[14] = 465; VAL[15] = 105;
     } else if (VARIANT === 'chess') {
       VAL[2] = 900; VAL[3] = 500; VAL[4] = 330; VAL[5] = 320; VAL[7] = 100;
       VAL[10] = 900; VAL[11] = 500; VAL[12] = 330; VAL[13] = 320; VAL[15] = 100;
@@ -143,18 +148,21 @@ function DTDQ_ENGINE_SOURCE() {
   }
 
   function genChessPiece(sq, r, c, kind, side, out, capsOnly, unlimitedQB) {
-    const maxQB = unlimitedQB ? 10 : 4;
+    const maxQDiag = unlimitedQB ? 10 : 2;
+    const maxQOrtho = unlimitedQB ? 10 : 1;
+    const maxB = unlimitedQB ? 10 : 2;
     if (kind === 1 || kind === 6) {
       for (let i = 0; i < 8; i++) {
         const nr = r + ALL8[i][0], nc = c + ALL8[i][1];
         if (inB(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
       }
     } else if (kind === 2) {
-      slide(sq, r, c, ALL8, maxQB, side, out, capsOnly);
+      slide(sq, r, c, DIAG, maxQDiag, side, out, capsOnly);
+      slide(sq, r, c, ORTHO, maxQOrtho, side, out, capsOnly);
     } else if (kind === 3) {
       slide(sq, r, c, ORTHO, 10, side, out, capsOnly);
     } else if (kind === 4) {
-      slide(sq, r, c, DIAG, maxQB, side, out, capsOnly);
+      slide(sq, r, c, DIAG, maxB, side, out, capsOnly);
     } else if (kind === 5) {
       for (let i = 0; i < 8; i++) {
         const nr = r + KNIGHT[i][0], nc = c + KNIGHT[i][1];
@@ -162,7 +170,7 @@ function DTDQ_ENGINE_SOURCE() {
       }
     } else if (kind === 7) {
       const dir = side === 0 ? -1 : 1;
-      const startRow = VARIANT === 'chess' ? (side === 0 ? 6 : 1) : 8;
+      const canDouble = VARIANT === 'chess' && r === (side === 0 ? 6 : 1);
       const promoRow = side === 0 ? 0 : ROWS - 1;
       const nr = r + dir;
       if (!inB(nr, c)) return;
@@ -183,7 +191,7 @@ function DTDQ_ENGINE_SOURCE() {
       };
       if (!capsOnly && board[nr * COLS + c] === 0) {
         pushPawn(nr * COLS + c);
-        if (r === startRow && board[(r + dir * 2) * COLS + c] === 0) {
+        if (canDouble && board[(r + dir * 2) * COLS + c] === 0) {
           out.push(sq | (((r + dir * 2) * COLS + c) << 7));
         }
       }
@@ -200,22 +208,28 @@ function DTDQ_ENGINE_SOURCE() {
     // kind: 1=k, 2=a, 3=e, 4=h, 5=r, 6=c, 7=p
     const inPal = side === 1 ? inPalTop : inPalBot;
     if (kind === 1) {
-      for (let i = 0; i < 4; i++) {
-        const nr = r + ORTHO[i][0], nc = c + ORTHO[i][1];
+      const kDirs = VARIANT === 'hybrid' ? ALL8 : ORTHO;
+      for (let i = 0; i < kDirs.length; i++) {
+        const nr = r + kDirs[i][0], nc = c + kDirs[i][1];
         if (inPal(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
       }
     } else if (kind === 2) {
+      const inAdv = side === 1 ? inAdvTop : inPalBot;
       for (let i = 0; i < 4; i++) {
         const nr = r + DIAG[i][0], nc = c + DIAG[i][1];
-        if (inPal(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+        if (inAdv(nr, nc)) addStep(sq, nr * COLS + nc, side, out, capsOnly);
       }
     } else if (kind === 3) {
-      for (let i = 0; i < 4; i++) {
-        const dr = DIAG[i][0], dc = DIAG[i][1];
-        const nr = r + 2 * dr, nc = c + 2 * dc;
-        if (!inB(nr, nc)) continue;
-        if (!elephantCanCross && (side === 1 ? nr > 4 : nr < 5)) continue;
-        if (board[(r + dr) * COLS + (c + dc)] === 0) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+      if (VARIANT === 'hybrid') {
+        slide(sq, r, c, DIAG, 2, side, out, capsOnly);
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const dr = DIAG[i][0], dc = DIAG[i][1];
+          const nr = r + 2 * dr, nc = c + 2 * dc;
+          if (!inB(nr, nc)) continue;
+          if (!elephantCanCross && (side === 1 ? nr > 4 : nr < 5)) continue;
+          if (board[(r + dr) * COLS + (c + dc)] === 0) addStep(sq, nr * COLS + nc, side, out, capsOnly);
+        }
       }
     } else if (kind === 4) {
       for (let i = 0; i < 8; i++) {
@@ -288,7 +302,9 @@ function DTDQ_ENGINE_SOURCE() {
     const r = (sq / COLS) | 0, c = sq - r * COLS;
     const off = by === 0 ? 0 : 8;
     const K = 1 + off, Q = 2 + off, R = 3 + off, B = 4 + off, N = 5 + off, G = 6 + off, P = 7 + off;
-    const maxQB = unlimitedQB ? 10 : 4;
+    const maxQDiag = unlimitedQB ? 10 : 2;
+    const maxQOrtho = unlimitedQB ? 10 : 1;
+    const maxB = unlimitedQB ? 10 : 2;
 
     const pr = by === 0 ? r + 1 : r - 1;
     if (inB(pr, c)) {
@@ -311,13 +327,13 @@ function DTDQ_ENGINE_SOURCE() {
         const nr = r + ORTHO[i][0] * d, nc = c + ORTHO[i][1] * d;
         if (!inB(nr, nc)) break;
         const t = board[nr * COLS + nc];
-        if (t) { if (t === R || (t === Q && d <= maxQB)) return true; break; }
+        if (t) { if (t === R || (t === Q && d <= maxQOrtho)) return true; break; }
       }
       for (let d = 1; ; d++) {
         const nr = r + DIAG[i][0] * d, nc = c + DIAG[i][1] * d;
         if (!inB(nr, nc)) break;
         const t = board[nr * COLS + nc];
-        if (t) { if ((t === B || t === Q) && d <= maxQB) return true; break; }
+        if (t) { if ((t === B && d <= maxB) || (t === Q && d <= maxQDiag)) return true; break; }
       }
     }
     return false;
@@ -356,15 +372,28 @@ function DTDQ_ENGINE_SOURCE() {
     }
     for (let i = 0; i < 4; i++) {
       const dr = DIAG[i][0], dc = DIAG[i][1];
-      const er = r - 2 * dr, ec = c - 2 * dc;
-      if (!inB(er, ec) || board[er * COLS + ec] !== XE) continue;
-      if (!elephantCanCross && (by === 1 ? r > 4 : r < 5)) continue;
-      if (board[(r - dr) * COLS + (c - dc)] === 0) return true;
+      if (VARIANT === 'hybrid') {
+        for (let d = 1; d <= 2; d++) {
+          const nr = r + dr * d, nc = c + dc * d;
+          if (!inB(nr, nc)) break;
+          const t = board[nr * COLS + nc];
+          if (t) { if (t === XE) return true; break; }
+        }
+      } else {
+        const er = r - 2 * dr, ec = c - 2 * dc;
+        if (!inB(er, ec) || board[er * COLS + ec] !== XE) continue;
+        if (!elephantCanCross && (by === 1 ? r > 4 : r < 5)) continue;
+        if (board[(r - dr) * COLS + (c - dc)] === 0) return true;
+      }
     }
-    if (inPal(r, c)) {
+    const inAdv = by === 1 ? inAdvTop : inPalBot;
+    if (inAdv(r, c)) {
       for (let i = 0; i < 4; i++) {
         const ar = r - DIAG[i][0], ac = c - DIAG[i][1];
-        if (inB(ar, ac) && board[ar * COLS + ac] === XA) return true;
+        if (inB(ar, ac)) {
+          const at = board[ar * COLS + ac];
+          if (at === XA || (VARIANT === 'hybrid' && at === XK && inPal(r, c))) return true;
+        }
       }
     }
     const pr = by === 1 ? r - 1 : r + 1;
