@@ -433,7 +433,7 @@ function isBluffActive() {
 
 function controllerOf(p, r) {
   if (!p) return null;
-  if (!isBluffActive() || p.revealed || p.type === 'K' || p.type === 'k') return p.side;
+  if (!isBluffActive() || p.revealed) return p.side;
   return r <= 4 ? SIDE_XIANGQI : SIDE_CHESS;
 }
 
@@ -831,14 +831,14 @@ function getPseudoMoves(b, r, c) {
   if (!piece) return [];
   const moves = [];
   const side = controllerOf(piece, r);
-  // Trong Cờ Bịp (như Cờ Úp): quân chưa lật đi theo vị trí ô ban đầu (slotType), riêng Vua/Tướng đi theo Vua/Tướng
-  const isRoyal = piece.type === 'K' || piece.type === 'k';
-  const type = (isBluffActive() && !piece.revealed && !isRoyal && piece.slotType) ? piece.slotType : piece.type;
+  // Trong Cờ Bịp (như Cờ Úp): mọi quân chưa lộ diện đi theo vị trí ô ban đầu (slotType)
+  const type = (isBluffActive() && !piece.revealed && piece.slotType) ? piece.slotType : piece.type;
 
   const canCaptureTarget = (target, tr) => {
     if (!target) return false;
     if (controllerOf(target, tr) !== side) return true;
-    return isBluffActive() && (target.type === 'K' || target.type === 'k') && !royalRevealed[side];
+    // Cho phép dùng quân mình ăn vào Vua/Tướng chưa lộ diện của phe mình để giải cứu về vùng 3x3
+    return isBluffActive() && (target.type === 'K' || target.type === 'k') && target.side === side && !target.revealed;
   };
 
   const addIfValid = (nr, nc, canCapture = true, mustCapture = false) => {
@@ -1091,20 +1091,32 @@ function formatCoord(r, c) {
   return `${colToLetter(c)}${ROWS - r}`;
 }
 
+function findBluffRescueSquare(side) {
+  const rows = side === SIDE_CHESS ? [9, 8, 7] : [0, 1, 2];
+  const cols = [4, 3, 5];
+  for (const r of rows) {
+    for (const c of cols) {
+      if (!board[r][c]) return { r, c, occupied: false };
+    }
+  }
+  return { r: rows[0], c: 4, occupied: true };
+}
+
 function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = false) {
   const moving = board[fromR][fromC];
   const target = board[toR][toC];
-  const isBluffRoyalCatch =
+  const moverCtrl = controllerOf(moving, fromR);
+  const isBluffSelfRescue =
     isBluffActive() &&
     target &&
     (target.type === 'K' || target.type === 'k') &&
-    !royalRevealed[target.side];
+    target.side === moverCtrl &&
+    !target.revealed;
 
   // Save snapshot for Undo (trong Cờ Bịp giấu ký hiệu mọi quân chưa lộ, chỉ hiện Vua/Tướng đã lộ)
-  const isMovingRoyalRevealed = (moving.type === 'K' || moving.type === 'k') && royalRevealed[moving.side];
-  const hideMoveNotation = isBluffActive() && !moving.revealed && !isMovingRoyalRevealed;
+  const hideMoveNotation = isBluffActive() && !moving.revealed;
   const moveSym = hideMoveNotation ? '🎭' : PIECE_META[moving.type].symbol;
-  const hideTargetNotation = isBluffActive() && target && !target.revealed && !isBluffRoyalCatch;
+  const hideTargetNotation = isBluffActive() && target && !target.revealed && !isBluffSelfRescue;
   const targetSym = target ? (hideTargetNotation ? '🎭' : PIECE_META[target.type].symbol) : '';
   history.push({
     board: cloneBoard(board),
@@ -1115,35 +1127,31 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
     },
     lastMove,
     notation: `${moveSym} ${formatCoord(fromR, fromC)} → ${formatCoord(toR, toC)}${target ? ' ×' + targetSym : ''}`,
-    side: moving.side,
+    side: moverCtrl,
   });
 
-  if (isBluffRoyalCatch) {
-    // Hiện thân Vua/Tướng trở về vị trí chuẩn như chế độ thường!
+  if (isBluffSelfRescue) {
+    // Giải cứu Vua/Tướng chưa lộ diện về vùng 3x3 (ưu tiên từ dưới lên, từ trung tâm sang 2 bên)
     royalRevealed[target.side] = true;
     halfMoveClock = 0;
-    const homeR = target.side === SIDE_CHESS ? 9 : 0;
-    const homeC = 4;
-    const occupant = board[homeR][homeC];
 
     const flippedMover = { ...moving };
-    if (isBluffActive() && !flippedMover.revealed && flippedMover.type !== 'K' && flippedMover.type !== 'k') {
-      flippedMover.revealed = true;
-    }
+    if (!flippedMover.revealed) flippedMover.revealed = true;
+
     board[toR][toC] = flippedMover;
     board[fromR][fromC] = null;
-    if (occupant && !(homeR === toR && homeC === toC) && !(homeR === fromR && homeC === fromC)) {
-      board[fromR][fromC] = { ...occupant };
+
+    const dest = findBluffRescueSquare(target.side);
+    if (dest.occupied) {
+      const occ = board[dest.r][dest.c];
+      board[fromR][fromC] = { ...occ };
     }
-    board[homeR][homeC] = { type: target.type, side: target.side, revealed: true };
+    board[dest.r][dest.c] = { type: target.type, side: target.side, revealed: true };
     lastMove = { fromR, fromC, toR, toC };
 
     playMemeSound(target.type);
     const royalName = target.side === SIDE_CHESS ? 'Vua Trắng (♔)' : 'Tướng Đỏ (帥)';
-    const msg = moving.side === target.side
-      ? `${royalName} được quân nhà giải cứu, hiện thân về vị trí chuẩn!`
-      : `${royalName} bị bắt trúng và hiện thân trở về vị trí chuẩn!`;
-    triggerFX('🎭 HIỆN THÂN!', msg, true);
+    triggerFX('🎭 GIẢI CỨU THÀNH CÔNG!', `${royalName} đã lộ diện và trở về vùng 3×3!`, true);
   } else {
     if (target) {
       captured[target.side].push(target.type);
@@ -1154,10 +1162,13 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
       halfMoveClock++;
     }
 
-    // Lật quân ngay sau nước đi đầu tiên trong Cờ Bịp (như Cờ Úp)
+    // Lật quân ngay sau nước đi đầu tiên trong Cờ Bịp (kể cả nếu là Vua/Tướng tự đi)
     const flippedPiece = { ...moving };
-    if (isBluffActive() && !flippedPiece.revealed && flippedPiece.type !== 'K' && flippedPiece.type !== 'k') {
+    if (isBluffActive() && !flippedPiece.revealed) {
       flippedPiece.revealed = true;
+      if (flippedPiece.type === 'K' || flippedPiece.type === 'k') {
+        royalRevealed[flippedPiece.side] = true;
+      }
     }
     board[toR][toC] = flippedPiece;
     board[fromR][fromC] = null;
@@ -1199,7 +1210,7 @@ function executeMove(fromR, fromC, toR, toC, promoChoice = null, fromRemote = fa
 
   // Âm thanh Meme & Tuyệt Kỹ Tiên Nghịch khi ăn quân
   const heavyTypes = ['Q', 'R', 'r', 'c', 'B', 'N', 'h', 'e'];
-  if (target && !isBluffRoyalCatch) {
+  if (target && !isBluffSelfRescue) {
     const isMajor = target.type !== 'P' && target.type !== 'p';
     const isHeavy = heavyTypes.includes(target.type);
     spawnCaptureVFX(fromR, fromC, toR, toC, moving.side, isHeavy);
@@ -1240,9 +1251,10 @@ function finishTurn() {
 
   const oppMoves = getAllLegalMovesForSide(board, turn);
   const royalAlive = findRoyal(board, turn) !== null;
-  if (!royalAlive || (oppMoves.length === 0 && (!isBluffActive() || royalRevealed[turn]))) {
+  const enemyRoyalAlive = findRoyal(board, turn === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS) !== null;
+  if (!royalAlive || !enemyRoyalAlive || (oppMoves.length === 0 && (!isBluffActive() || royalRevealed[turn]))) {
     gameOver = true;
-    gameResult = turn === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS;
+    gameResult = !enemyRoyalAlive ? turn : (turn === SIDE_CHESS ? SIDE_XIANGQI : SIDE_CHESS);
     recordScore(gameResult);
     playSfx('win');
     triggerFX('👑 ĐẠP THIÊN NHẤT KÍCH!', `CHIẾU BÍ — ${gameResult === SIDE_XIANGQI ? 'Phe Cờ Tướng' : 'Phe Cờ Vua'} toàn thắng!`, true);
@@ -1869,6 +1881,7 @@ function render() {
       cell.className = `cell ${isLight ? 'light' : 'dark'}`;
 
       if (inPalace(r, c)) cell.classList.add('palace');
+      if (isBluffActive() && r >= 7 && r <= 9 && c >= 3 && c <= 5) cell.classList.add('guard-zone');
       const lockSt = getCellStormLockStage(r, c);
       const warnSt = getCellStormWarnStage(r, c);
       if (lockSt > 0) cell.classList.add('storm-locked', `storm-locked-${lockSt}`);
